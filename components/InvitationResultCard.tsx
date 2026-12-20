@@ -125,9 +125,11 @@ export function InvitationResultCard({
           href={`mailto:founder@ample.black?subject=${encodeURIComponent(
             `Verification Pending - ${invitation.asrId}`
           )}`}
-          className="mt-7 inline-flex h-[52px] w-full items-center justify-center rounded-none bg-white px-6 font-sans text-[15.5px] font-semibold tracking-normal text-blue-700 transition-colors hover:bg-blue-50"
+          className="mt-7 inline-flex h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-none bg-white px-4 text-[14.5px] font-semibold tracking-normal text-blue-700 transition-colors hover:bg-blue-50 sm:px-6 sm:text-[15.5px]"
+          style={{ fontFamily: "var(--font-inter), sans-serif" }}
         >
-          Contact Ample Team &rarr;
+          <span>Contact Ample Team</span>
+          <span aria-hidden="true">&rarr;</span>
         </a>
       </div>
     );
@@ -315,9 +317,11 @@ export function InvitationResultCard({
           <button
             type="submit"
             disabled={isVerifying}
-            className="mt-6 inline-flex h-[52px] w-full cursor-pointer items-center justify-center rounded-none bg-black px-6 font-sans text-[15.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800 disabled:opacity-60"
+            className="mt-6 inline-flex h-[52px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-none bg-black px-4 text-[14.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800 disabled:opacity-60 sm:px-6 sm:text-[15.5px]"
+            style={{ fontFamily: "var(--font-inter), sans-serif" }}
           >
-            {isVerifying ? "Checking code..." : "Verify & Open Account →"}
+            <span>{isVerifying ? "Checking code..." : "Verify & Open Account"}</span>
+            {!isVerifying && <span aria-hidden="true">&rarr;</span>}
           </button>
 
           <div className="mt-5 flex items-center justify-between gap-4 font-sans text-[13.5px]">
@@ -383,9 +387,11 @@ export function InvitationResultCard({
 
         <Link
           href="/home"
-          className="mt-6 inline-flex h-[52px] w-full items-center justify-center rounded-none bg-black px-6 font-sans text-[15.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800"
+          className="mt-6 inline-flex h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-none bg-black px-4 text-[14.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800 sm:px-6 sm:text-[15.5px]"
+          style={{ fontFamily: "var(--font-inter), sans-serif" }}
         >
-          Go to My Account &rarr;
+          <span>Go to My Account</span>
+          <span aria-hidden="true">&rarr;</span>
         </Link>
       </div>
     );
@@ -451,9 +457,11 @@ export function InvitationResultCard({
       <button
         type="button"
         onClick={handleOpenAccount}
-        className="mt-6 inline-flex h-[52px] w-full cursor-pointer items-center justify-center rounded-none bg-black px-6 font-sans text-[15.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800"
+        className="mt-6 inline-flex h-[52px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-none bg-black px-4 text-[14.5px] font-semibold tracking-normal text-white transition-colors hover:bg-neutral-800 sm:px-6 sm:text-[15.5px]"
+        style={{ fontFamily: "var(--font-inter), sans-serif" }}
       >
-        Open My Seller Account &rarr;
+        <span>Open My Seller Account</span>
+        <span aria-hidden="true">&rarr;</span>
       </button>
     </div>
   );

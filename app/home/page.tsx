@@ -226,9 +226,9 @@ export default function SellerPortalHomePage() {
         {/* Mobile / Tablet 4 Primary Tabs */}
         <nav
           aria-label="Seller portal sections mobile"
-          className="flex border-t border-[#E3E1DA] bg-white px-3 py-1.5 md:hidden"
+          className="flex border-t border-[#E3E1DA] bg-white px-3 py-2 md:hidden"
         >
-          <div className="grid w-full grid-cols-4 gap-1">
+          <div className="flex w-full items-center justify-between gap-1.5 overflow-x-auto">
             {PRIMARY_TABS.map((tab) => {
               const active = activeSection === tab.id;
               return (
@@ -236,9 +236,9 @@ export default function SellerPortalHomePage() {
                   key={tab.id}
                   type="button"
                   onClick={() => handleNavigate(tab.id)}
-                  className={`min-h-[42px] cursor-pointer py-2 text-center text-[13px] font-semibold transition-colors ${active
+                  className={`flex min-h-[40px] flex-1 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap px-2.5 py-2 text-[12.5px] font-semibold transition-colors sm:px-4 sm:text-[13.5px] ${active
                       ? "bg-[#2C3E35] text-white"
-                      : "text-[#5A5D65] hover:bg-[#F1EFEA]"
+                      : "text-[#5A5D65] hover:bg-[#F1EFEA] hover:text-[#111315]"
                     }`}
                 >
                   {tab.label}

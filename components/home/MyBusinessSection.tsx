@@ -166,18 +166,18 @@ export function MyBusinessSection({
             <label className="block text-[13px] font-semibold text-black/75">
               Geolocation coordinates
             </label>
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="mt-1.5 flex w-full min-w-0 items-center gap-2">
               <input
                 type="text"
                 value={draft.geolocation}
                 onChange={(e) =>
                   setDraft({ ...draft, geolocation: e.target.value })
                 }
-                className="h-[46px] flex-1 rounded-none border border-black/25 px-3.5 text-[13.5px] text-black focus:border-black focus:outline-none"
+                className="h-[46px] min-w-0 flex-1 rounded-none border border-black/25 px-3 text-[13.5px] text-black focus:border-black focus:outline-none sm:px-3.5"
               />
-              <span className="inline-flex h-[46px] items-center gap-1.5 border border-black/15 bg-neutral-50 px-3 text-[13px] text-black/70">
-                <MapPin className="h-4 w-4" aria-hidden="true" />
-                Pinned
+              <span className="inline-flex h-[46px] shrink-0 items-center gap-1.5 whitespace-nowrap border border-black/15 bg-neutral-50 px-3 text-[13px] text-black/70">
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Pinned</span>
               </span>
             </div>
           </div>
