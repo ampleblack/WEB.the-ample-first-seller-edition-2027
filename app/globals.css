@@ -2,25 +2,310 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #000000;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-ibm-plex-mono), monospace;
+  --font-mono: var(--font-ibm-plex-mono), monospace;
+  --font-inter: var(--font-inter), sans-serif;
+  --font-display: var(--font-syne), sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, monospace;
+  overflow-x: hidden;
+}
+
+.portal-inter,
+.portal-inter input,
+.portal-inter textarea,
+.portal-inter select,
+.portal-inter button,
+.portal-inter input::placeholder,
+.portal-inter textarea::placeholder {
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* ================================================================
+   "Prism Ignition & Aperture Assembly" — Hero Wordmark Choreography
+   ================================================================ */
+
+/* 1. Shutter blades of the giant E lock horizontally from opposite sides */
+@keyframes e-bar-from-right {
+  0% {
+    transform: translateX(180px) scaleX(0.35);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes e-bar-from-left {
+  0% {
+    transform: translateX(-180px) scaleX(0.35);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* 2. Plasma rainbow ignites inside the E slots once the bars lock */
+@keyframes prism-ignite {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+    transform-origin: 1016px 190px;
+  }
+  38% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  65% {
+    opacity: 1;
+    transform: scaleX(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes prism-halo-breathe {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+    transform-origin: 1016px 188px;
+  }
+  42% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  68% {
+    opacity: 0.72;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+}
+
+@keyframes prism-ambient-pulse {
+  0%, 100% {
+    opacity: 0.44;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+/* 3. Shockwave letter assembly traveling LEFT from E */
+@keyframes letter-l-emerge {
+  0% {
+    opacity: 0;
+    transform: translateX(48px) scaleX(0.82);
+    transform-origin: 898px 188px;
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+    transform-origin: 898px 188px;
+  }
+}
+
+@keyframes letter-p-guillotine {
+  0% {
+    opacity: 0;
+    transform: translateY(-64px) scaleY(0.4);
+    transform-origin: 640px 102px;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+    transform-origin: 640px 102px;
+  }
+}
+
+@keyframes letter-m-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(58px) scaleY(0.18);
+    transform-origin: 408px 274px;
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) scaleY(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+    transform-origin: 408px 274px;
+  }
+}
+
+@keyframes letter-a-shear {
+  0% {
+    opacity: 0;
+    transform: translateX(-68px) skewX(-16deg) scale(0.94);
+    transform-origin: 156px 274px;
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(4px) skewX(2deg) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg) scale(1);
+    transform-origin: 156px 274px;
+  }
+}
+
+/* 4. Overhead viewfinder stamp for "THE" */
+@keyframes the-stamp {
+  0% {
+    opacity: 0;
+    transform: translateY(-38px) scale(1.14);
+    transform-origin: 580px 51px;
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transform-origin: 580px 51px;
+    filter: blur(0px);
+  }
+}
+
+/* 5. Split-flap tracking compression for FIRST SELLER EDITION */
+@keyframes edition-compress {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.62em;
+    transform: translateY(14px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.26em;
+    transform: translateY(0);
+    filter: blur(0px);
+  }
+}
+
+.anim-e-bar-1 {
+  animation: e-bar-from-right 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+}
+.anim-e-bar-2 {
+  animation: e-bar-from-left 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+.anim-e-bar-3 {
+  animation: e-bar-from-right 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.23s both;
+}
+.anim-prism-slots {
+  animation: prism-ignite 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+.anim-prism-halo {
+  animation:
+    prism-halo-breathe 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both,
+    prism-ambient-pulse 4.6s ease-in-out 1.5s infinite;
+}
+.anim-letter-l {
+  animation: letter-l-emerge 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
+}
+.anim-letter-p {
+  animation: letter-p-guillotine 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.54s both;
+}
+.anim-letter-m {
+  animation: letter-m-rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.64s both;
+}
+.anim-letter-a {
+  animation: letter-a-shear 0.92s cubic-bezier(0.16, 1, 0.3, 1) 0.74s both;
+}
+.anim-the-stamp {
+  animation: the-stamp 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.96s both;
+}
+.animate-edition-compress {
+  animation: edition-compress 1.25s cubic-bezier(0.16, 1, 0.3, 1) 1.05s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-e-bar-1,
+  .anim-e-bar-2,
+  .anim-e-bar-3,
+  .anim-prism-slots,
+  .anim-prism-halo,
+  .anim-letter-l,
+  .anim-letter-p,
+  .anim-letter-m,
+  .anim-letter-a,
+  .anim-the-stamp,
+  .animate-edition-compress {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* Smooth vintage CD rotation */
+@keyframes cd-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-cd-spin {
+  animation: cd-spin 7s linear infinite;
+}
+
+.animate-cd-spin-paused {
+  animation: cd-spin 7s linear infinite;
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cd-spin {
+    animation: none;
+  }
+}
+
+/* Subtle continuous sponsor ticker on overflow / optional motion */
+@keyframes sponsor-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-sponsor-scroll {
+  animation: sponsor-scroll 36s linear infinite;
+}
+
+.animate-sponsor-scroll:hover {
+  animation-play-state: paused;
 }
