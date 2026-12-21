@@ -8,6 +8,7 @@ import { HowItWorksSection } from "@/components/sections/HowItWorksSection";
 import { CategoriesSection } from "@/components/sections/CategoriesSection";
 import { InvitationSection } from "@/components/sections/InvitationSection";
 import { FaqSection } from "@/components/sections/FaqSection";
+import { FoundersCompanySection } from "@/components/sections/FoundersCompanySection";
 import { Footer } from "@/components/Footer";
 import { InviteModalProvider } from "@/components/InviteModalContext";
 import { CompanyInfoWidget } from "@/components/CompanyInfoWidget";
@@ -27,6 +28,7 @@ export default function Home() {
           <CategoriesSection />
           <InvitationSection />
           <FaqSection />
+          <FoundersCompanySection />
         </main>
         <Footer />
         <CompanyInfoWidget />
