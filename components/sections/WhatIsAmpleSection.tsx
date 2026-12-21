@@ -107,7 +107,7 @@ export function WhatIsAmpleSection() {
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.1 }
     );
 
     observer.observe(el);
@@ -165,61 +165,60 @@ export function WhatIsAmpleSection() {
         </div>
 
         {/* Single big, bold, left-aligned animated story */}
-        <div
-          ref={storyRef}
-          className="mx-auto mt-10 max-w-[1040px] border-t border-black/10 pt-10 text-left sm:mt-12 sm:pt-12"
-        >
-          <p
-            className={`text-[clamp(1.2rem,2.4vw,1.65rem)] font-bold leading-[1.4] tracking-[-0.02em] text-black/55 transition-all duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none ${
-              inView ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"
-            }`}
-            style={{
-              fontFamily:
-                "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
-            }}
-          >
-            You already have a good shop and real products people want to buy.
-            Right now, mostly people nearby know about you.
-          </p>
-
-          <div
-            className={`my-6 transition-all delay-100 duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none sm:my-8 ${
-              inView ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0"
-            }`}
-          >
+        <div className="mx-auto mt-10 max-w-[1040px] border-t border-black/10 pt-10 text-left sm:mt-12 sm:pt-12">
+          <div ref={storyRef}>
             <p
-              className="break-words text-[clamp(2rem,6.4vw,5.2rem)] font-bold leading-[1.03] tracking-[-0.04em] text-black"
+              className={`text-[clamp(1.2rem,2.4vw,1.65rem)] font-bold leading-[1.4] tracking-[-0.02em] text-black/55 transition-all duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none ${
+                inView ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"
+              }`}
               style={{
                 fontFamily:
                   "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
               }}
             >
-              We want to bring your store online and sell with us — just like
-              Flipkart.
+              You already have a good shop and real products people want to buy.
+              Right now, mostly people nearby know about you.
             </p>
-            <div
-              aria-hidden="true"
-              className="mt-5 h-[4px] w-full max-w-[320px] sm:mt-6 sm:h-[5px] sm:max-w-[420px]"
-              style={{
-                background:
-                  "linear-gradient(90deg, #ff2244 0%, #ff7426 24%, #ffd92e 48%, #00e6a8 74%, #00d8ff 100%)",
-              }}
-            />
-          </div>
 
-          <p
-            className={`text-[clamp(1.2rem,2.4vw,1.65rem)] font-bold leading-[1.4] tracking-[-0.02em] text-black/55 transition-all delay-200 duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none ${
-              inView ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"
-            }`}
-            style={{
-              fontFamily:
-                "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
-            }}
-          >
-            Don&apos;t worry about the app or the setup; we will help you add
-            your shop and products step by step, so customers can order straight
-            from their phone.
-          </p>
+            <div
+              className={`my-6 transition-all delay-100 duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none sm:my-8 ${
+                inView ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0"
+              }`}
+            >
+              <p
+                className="break-words text-[clamp(2rem,6.4vw,5.2rem)] font-bold leading-[1.03] tracking-[-0.04em] text-black"
+                style={{
+                  fontFamily:
+                    "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+                }}
+              >
+                We want to bring your store online and sell with us — just like
+                Flipkart.
+              </p>
+              <div
+                aria-hidden="true"
+                className="mt-5 h-[4px] w-full max-w-[320px] sm:mt-6 sm:h-[5px] sm:max-w-[420px]"
+                style={{
+                  background:
+                    "linear-gradient(90deg, #ff2244 0%, #ff7426 24%, #ffd92e 48%, #00e6a8 74%, #00d8ff 100%)",
+                }}
+              />
+            </div>
+
+            <p
+              className={`text-[clamp(1.2rem,2.4vw,1.65rem)] font-bold leading-[1.4] tracking-[-0.02em] text-black/55 transition-all delay-200 duration-700 ease-out motion-reduce:transform-none motion-reduce:opacity-100 motion-reduce:transition-none ${
+                inView ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"
+              }`}
+              style={{
+                fontFamily:
+                  "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+              }}
+            >
+              Don&apos;t worry about the app or the setup; we will help you add
+              your shop and products step by step, so customers can order straight
+              from their phone.
+            </p>
+          </div>
 
           {/* Section-by-section benefits — one at a time with custom illustration */}
           <div className="mt-20 border-t border-black/10 pt-14 sm:mt-24 sm:pt-16">
