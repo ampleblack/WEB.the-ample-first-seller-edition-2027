@@ -40,9 +40,25 @@ export function Navbar() {
 
     audio.volume = 0.5;
 
-    const handlePlay = () => setIsSpinning(true);
-    const handlePause = () => setIsSpinning(false);
-    const handleError = () => setIsSpinning(false);
+    const emitMusicState = (playing: boolean) => {
+      (window as Window & { __ampleMusicPlaying?: boolean }).__ampleMusicPlaying = playing;
+      window.dispatchEvent(
+        new CustomEvent("ample-music-state", { detail: { playing } })
+      );
+    };
+
+    const handlePlay = () => {
+      setIsSpinning(true);
+      emitMusicState(true);
+    };
+    const handlePause = () => {
+      setIsSpinning(false);
+      emitMusicState(false);
+    };
+    const handleError = () => {
+      setIsSpinning(false);
+      emitMusicState(false);
+    };
 
     audio.addEventListener("play", handlePlay);
     audio.addEventListener("pause", handlePause);
@@ -108,7 +124,7 @@ export function Navbar() {
     <>
       <audio
         ref={audioRef}
-        src="/music/background_music.mp3"
+        src="/music/christmas.mp3"
         loop
         playsInline
         preload="none"

@@ -12,11 +12,13 @@ import { FoundersCompanySection } from "@/components/sections/FoundersCompanySec
 import { Footer } from "@/components/Footer";
 import { InviteModalProvider } from "@/components/InviteModalContext";
 import { CompanyInfoWidget } from "@/components/CompanyInfoWidget";
+import { ChristmasEffect } from "@/components/ChristmasEffect";
 
 export default function Home() {
   return (
     <InviteModalProvider>
       <div className="flex min-h-screen w-full flex-col bg-white text-black">
+        <ChristmasEffect />
         <Navbar />
         <main className="flex flex-1 flex-col">
           <Hero />

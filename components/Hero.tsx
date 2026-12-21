@@ -10,6 +10,20 @@ const APP_PREVIEW_VIDEO_URL = "https://cdn.norest.in/ample_app_demo.mp4";
 export function Hero() {
   const { openInviteModal } = useInviteModal();
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+
+  useEffect(() => {
+    const win = window as Window & { __ampleMusicPlaying?: boolean };
+    if (typeof win.__ampleMusicPlaying === "boolean") {
+      setMusicPlaying(win.__ampleMusicPlaying);
+    }
+    const onMusicState = (e: Event) => {
+      const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
+      setMusicPlaying(Boolean(detail?.playing));
+    };
+    window.addEventListener("ample-music-state", onMusicState);
+    return () => window.removeEventListener("ample-music-state", onMusicState);
+  }, []);
 
   useEffect(() => {
     if (!previewOpen) return;
@@ -43,15 +57,119 @@ export function Hero() {
             />
           </div>
 
-          {/* THE AMPLE Giant Centerpiece Wordmark */}
-          <h1 className="pointer-events-none w-full max-w-[1160px] select-none overflow-visible">
+          {/* THE AMPLE Giant Centerpiece Wordmark with festive Santa cap & hanging stocking */}
+          <h1 className="pointer-events-none relative w-full max-w-[1160px] select-none overflow-visible">
             <span className="sr-only">THE AMPLE — FIRST SELLER EDITION</span>
+
+            {/* Crisp Santa Hat perched on the top-left of the wordmark */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 120 96"
+              width="112"
+              height="90"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              style={{
+                position: "absolute",
+                top: "-18px",
+                left: "2%",
+                width: "clamp(48px, 8vw, 108px)",
+                height: "auto",
+                transform: musicPlaying
+                  ? "rotate(-12deg) scale(1)"
+                  : "rotate(-12deg) scale(0.9)",
+                opacity: musicPlaying ? 1 : 0,
+                transition: "opacity 900ms ease, transform 900ms ease",
+                zIndex: 20,
+                pointerEvents: "none",
+                filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.14))",
+              }}
+            >
+              <path
+                d="M16 64 C22 24, 58 6, 98 22 C106 25, 110 35, 108 46 C96 34, 80 32, 66 39 C54 46, 46 56, 46 66 Z"
+                fill="#C81E2B"
+              />
+              <path
+                d="M18 64 C25 28, 56 12, 92 24 C74 23, 52 34, 42 64 Z"
+                fill="#E02F3D"
+              />
+              <path
+                d="M36 42 C46 26, 66 19, 86 23"
+                stroke="#FF8A93"
+                strokeOpacity="0.45"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+              <rect x="8" y="60" width="66" height="20" rx="10" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.5" />
+              <circle cx="18" cy="64" r="6" fill="#FFFFFF" />
+              <circle cx="32" cy="61" r="6.5" fill="#FFFFFF" />
+              <circle cx="48" cy="61" r="6" fill="#FFFFFF" />
+              <circle cx="64" cy="65" r="6" fill="#FFFFFF" />
+              <circle cx="107" cy="49" r="10.5" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.5" />
+            </svg>
+
+            {/* Hanging Christmas Stocking gently swaying on the right edge */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 80 120"
+              width="58"
+              height="87"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              style={{
+                position: "absolute",
+                top: "26%",
+                right: "1%",
+                width: "clamp(26px, 4.8vw, 58px)",
+                height: "auto",
+                transformOrigin: "top center",
+                opacity: musicPlaying ? 1 : 0,
+                transition: "opacity 900ms ease",
+                zIndex: 20,
+                pointerEvents: "none",
+                filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.14))",
+                animation: musicPlaying
+                  ? "stocking-sway 4.2s ease-in-out infinite"
+                  : "none",
+              }}
+            >
+              <path d="M40 4 L40 24" stroke="#991B1B" strokeWidth="3.5" strokeLinecap="round" />
+              <rect x="20" y="20" width="40" height="16" rx="5" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.5" />
+              <path
+                d="M24 36 H56 V70 C56 80, 50 86, 42 90 L32 95 C20 101, 10 92, 14 81 C17 72, 24 68, 24 62 Z"
+                fill="#C81E2B"
+              />
+              <path d="M14 81 C18 76, 26 78, 27 86 L25 94 C17 95, 11 89, 14 81 Z" fill="#F8FAFC" />
+              <path d="M48 64 C52 64, 56 67, 56 71 C56 76, 52 80, 48 81 Z" fill="#F8FAFC" />
+              <line x1="25" y1="43" x2="55" y2="43" stroke="#FDE68A" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
+            </svg>
+
             <AmpleWordmark
               showThe
               idPrefix="hero-ample"
               className="pointer-events-none mx-auto h-auto w-full overflow-visible"
             />
           </h1>
+
+          <style jsx>{`
+            @keyframes stocking-sway {
+              0%,
+              100% {
+                transform: rotate(-5deg);
+              }
+              50% {
+                transform: rotate(6deg);
+              }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              @keyframes stocking-sway {
+                0%,
+                100% {
+                  transform: rotate(0deg);
+                }
+              }
+            }
+          `}</style>
 
           {/* First Seller Edition Line — every E styled with the signature gradient */}
           <p className="animate-edition-compress pointer-events-none mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-black sm:mt-5 sm:gap-x-10 sm:text-[22px] sm:tracking-[0.26em] md:gap-x-12 md:text-[26px]">
