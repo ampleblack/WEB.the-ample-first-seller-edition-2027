@@ -59,12 +59,6 @@ const CAPTURE_SLOTS: {
   { key: "mrp_label", label: "MRP label photograph", note: "Printed price tag" },
 ];
 
-async function dataUrlToFile(dataUrl: string, filename: string): Promise<File> {
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  return new File([blob], filename, { type: blob.type || "image/jpeg" });
-}
-
 function parseDimensions(
   raw: string
 ): { length?: number; width?: number; height?: number } | null {
@@ -235,11 +229,30 @@ export function AddProductFlow({
     })();
   };
 
-  const handleCameraCapture = (slot: ApiSlot, dataUrl: string) => {
-    void (async () => {
-      const file = await dataUrlToFile(dataUrl, `${slot}-${Date.now()}.jpg`);
-      await handleUploadFile(slot, file);
-    })();
+  const handleCameraCapture = async (slot: ApiSlot, file: File) => {
+    setBusy(true);
+    setFormError(null);
+    try {
+      const pid = await ensureDraftId();
+      const uploaded = await uploadCustomerProductPhoto(pid, slot, file);
+      setPhotos((prev) =>
+        slot === "side"
+          ? [...prev, uploaded]
+          : [...prev.filter((p) => p.slot !== slot), uploaded]
+      );
+      if (slot !== "side") {
+        setActiveCameraSlot(null);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to upload photograph.";
+      setFormError(msg);
+      throw new Error(msg);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleRemovePhoto = async (photoId: string) => {
@@ -834,7 +847,7 @@ export function AddProductFlow({
           slotLabel={activeSlotMeta.label}
           capturedCount={photos.filter((p) => p.slot === activeCameraSlot).length}
           maxPhotos={activeCameraSlot === "side" ? 5 : 1}
-          onCapture={(dataUrl) => handleCameraCapture(activeCameraSlot, dataUrl)}
+          onCapture={(file) => handleCameraCapture(activeCameraSlot, file)}
           onClose={() => setActiveCameraSlot(null)}
         />
       )}

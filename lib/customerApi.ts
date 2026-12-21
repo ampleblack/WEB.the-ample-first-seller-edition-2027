@@ -521,13 +521,13 @@ export interface CustomerProductPhoto {
   id: string;
   url: string;
   slot:
-    | "front"
-    | "back"
-    | "side"
-    | "packaging"
-    | "information_label"
-    | "barcode"
-    | "mrp_label";
+  | "front"
+  | "back"
+  | "side"
+  | "packaging"
+  | "information_label"
+  | "barcode"
+  | "mrp_label";
 }
 
 export interface CustomerProductListItem {

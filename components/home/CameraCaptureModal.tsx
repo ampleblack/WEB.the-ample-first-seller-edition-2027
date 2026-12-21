@@ -7,7 +7,7 @@ interface CameraCaptureModalProps {
   slotLabel: string;
   capturedCount: number;
   maxPhotos: number;
-  onCapture: (dataUrl: string) => void;
+  onCapture: (file: File) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -30,6 +30,8 @@ export function CameraCaptureModal({
     "starting"
   );
   const [errorMessage, setErrorMessage] = useState<string>("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
 
   const stopStream = useCallback(() => {
@@ -138,7 +140,7 @@ export function CameraCaptureModal({
   const limitReached = capturedCount >= maxPhotos;
 
   const handleSnap = () => {
-    if (limitReached) return;
+    if (limitReached || uploading) return;
     const video = videoRef.current;
     if (!video || video.videoWidth === 0 || video.videoHeight === 0) return;
 
@@ -149,11 +151,36 @@ export function CameraCaptureModal({
     if (!ctx) return;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    onCapture(dataUrl);
-
     setFlash(true);
     window.setTimeout(() => setFlash(false), 160);
+    setUploadError(null);
+    setUploading(true);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setUploading(false);
+          setUploadError("Failed to capture photo. Please try again.");
+          return;
+        }
+        const file = new File([blob], `capture-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        void (async () => {
+          try {
+            await onCapture(file);
+          } catch (err) {
+            setUploadError(
+              err instanceof Error ? err.message : "Failed to upload photo."
+            );
+          } finally {
+            setUploading(false);
+          }
+        })();
+      },
+      "image/jpeg",
+      0.9
+    );
   };
 
   return (
@@ -241,21 +268,32 @@ export function CameraCaptureModal({
 
       {/* Bottom Controls */}
       <div className="flex shrink-0 flex-col gap-3 border-t border-white/10 bg-[#111315] px-4 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <span className="text-[12.5px] text-white/60">
-          {limitReached
-            ? `Maximum ${maxPhotos} photos reached`
-            : `Tap Capture (up to ${maxPhotos} photos)`}
-        </span>
+        <div className="min-w-0">
+          <span className="text-[12.5px] text-white/60">
+            {uploading
+              ? "Uploading captured photo..."
+              : limitReached
+                ? `Maximum ${maxPhotos} photos reached`
+                : `Tap Capture (up to ${maxPhotos} photos)`}
+          </span>
+          {uploadError && (
+            <p className="mt-1 text-[12px] font-medium text-red-400">
+              {uploadError}
+            </p>
+          )}
+        </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center">
           <button
             type="button"
-            disabled={status !== "ready" || limitReached}
+            disabled={status !== "ready" || limitReached || uploading}
             onClick={handleSnap}
             className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 bg-[#2C3E35] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#202E27] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CameraIcon className="h-4 w-4" />
-            <span>{limitReached ? "Max 5" : "Capture"}</span>
+            <span>
+              {uploading ? "Uploading..." : limitReached ? `Max ${maxPhotos}` : "Capture"}
+            </span>
           </button>
           <button
             type="button"
