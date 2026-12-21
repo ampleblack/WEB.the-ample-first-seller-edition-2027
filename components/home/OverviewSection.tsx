@@ -8,69 +8,81 @@ import {
 } from "./Icons";
 import {
   PRODUCT_STATUS_META,
-  type BusinessProfile,
   type PortalSection,
   type ProductStatus,
-  type SellerCategory,
-  type SellerProduct,
 } from "./types";
+import type {
+  CustomerDashboardData,
+  CustomerSellerProfile,
+} from "@/lib/customerApi";
 
 interface OverviewSectionProps {
-  business: BusinessProfile;
-  categories: SellerCategory[];
-  products: SellerProduct[];
+  seller: CustomerSellerProfile | null;
+  dashboard: CustomerDashboardData | null;
+  loading: boolean;
+  error: string | null;
   onNavigate: (section: PortalSection, statusFilter?: ProductStatus) => void;
   onStartAddProduct: () => void;
 }
 
-const ALL_STATUSES: ProductStatus[] = [
-  "Draft",
-  "Submitted",
-  "Under review",
-  "Action required",
-  "In preparation",
-  "Ready for approval",
-  "Launch ready",
-  "Live",
+const API_TO_UI_STATUS: Array<{
+  apiKey: keyof CustomerDashboardData["productStatus"];
+  uiStatus: ProductStatus;
+}> = [
+  { apiKey: "draft", uiStatus: "Draft" },
+  { apiKey: "submitted", uiStatus: "Submitted" },
+  { apiKey: "under_review", uiStatus: "Under review" },
+  { apiKey: "action_required", uiStatus: "Action required" },
+  { apiKey: "in_preparation", uiStatus: "In preparation" },
+  { apiKey: "ready_for_approval", uiStatus: "Ready for approval" },
+  { apiKey: "launch_ready", uiStatus: "Launch ready" },
+  { apiKey: "live", uiStatus: "Live" },
 ];
 
+function mapUpdateStatusToUi(apiStatus: string): ProductStatus | undefined {
+  return API_TO_UI_STATUS.find((s) => s.apiKey === apiStatus)?.uiStatus;
+}
+
+function mapStepToSection(key: string): PortalSection | null {
+  if (key === "businessDetails") return "business";
+  if (key === "categoriesCreated") return "categories";
+  if (key === "firstProductSubmitted") return "products";
+  return null;
+}
+
 export function OverviewSection({
-  business,
-  categories,
-  products,
+  seller,
+  dashboard,
+  loading,
+  error,
   onNavigate,
   onStartAddProduct,
 }: OverviewSectionProps) {
-  const onboardingSteps = [
-    { title: "Invitation verified", done: true },
-    {
-      title: "Business details",
-      done: Boolean(business.businessName && business.address),
-    },
-    { title: "Categories created", done: categories.length > 0 },
-    {
-      title: "First product submitted",
-      done: products.some((p) => p.status !== "Draft"),
-    },
-  ];
+  if (loading && !dashboard) {
+    return (
+      <div className="border border-[#E3E1DA] bg-white p-8 text-center text-sm text-[#5A5D65]">
+        Loading seller overview...
+      </div>
+    );
+  }
 
-  const completedCount = onboardingSteps.filter((s) => s.done).length;
-  const progressPercent = Math.round(
-    (completedCount / onboardingSteps.length) * 100
-  );
+  if (error && !dashboard) {
+    return (
+      <div className="border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        {error}
+      </div>
+    );
+  }
 
-  const statusCounts = ALL_STATUSES.map((status) => ({
-    status,
-    count: products.filter((p) => p.status === status).length,
-    ...PRODUCT_STATUS_META[status],
-  }));
-
-  const readyToApproveCount = products.filter(
-    (p) => p.status === "Ready for approval"
-  ).length;
-  const actionRequiredCount = products.filter(
-    (p) => p.status === "Action required"
-  ).length;
+  const storeName = dashboard?.storeName ?? seller?.storeName ?? "Seller Store";
+  const asrId = dashboard?.asrId ?? seller?.asrId ?? "";
+  const percent = dashboard?.onboarding.percent ?? 0;
+  const steps = dashboard?.onboarding.steps ?? [];
+  const updates = dashboard?.updates ?? [];
+  const notice =
+    dashboard?.notice ??
+    "Matching barcodes link to Ample’s centralised catalogue automatically.";
+  const counts = dashboard?.productStatus;
 
   return (
     <div className="space-y-6">
@@ -78,9 +90,15 @@ export function OverviewSection({
       <div className="bg-[#2C3E35] p-6 text-white sm:p-8">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
           <div>
-            <p className="text-[13px] font-medium text-[#B7C4BC]">
-              {business.businessName}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#B7C4BC]">
+              <span>{storeName}</span>
+              {asrId && <span>· ASR {asrId}</span>}
+              {seller?.businessStatus && (
+                <span className="border border-white/25 px-2 py-0.5 text-[11px] uppercase tracking-wider text-white">
+                  {seller.businessStatus}
+                </span>
+              )}
+            </div>
             <h1 className="mt-1 text-[24px] font-bold leading-tight tracking-[-0.025em] text-white sm:text-[30px]">
               You bring the products. We do the listing.
             </h1>
@@ -114,41 +132,53 @@ export function OverviewSection({
               Onboarding Progress
             </h2>
             <span className="bg-[#ECEFEA] px-2.5 py-0.5 text-[13px] font-bold text-[#2C3E35]">
-              {progressPercent}%
+              {percent}%
             </span>
           </div>
 
           <div className="mt-3 h-1.5 w-full bg-[#ECEAE3]">
             <div
               className="h-full bg-[#2C3E35] transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
+              style={{ width: `${percent}%` }}
             />
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {onboardingSteps.map((step) => (
-              <div
-                key={step.title}
-                className={`flex items-center gap-3 border px-3.5 py-3 ${
-                  step.done
-                    ? "border-[#D6DDD8] bg-[#F5F7F5]"
-                    : "border-[#E3E1DA] bg-[#FAF9F6]"
-                }`}
-              >
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center border ${
-                    step.done
-                      ? "border-[#2C3E35] bg-[#2C3E35] text-white"
-                      : "border-[#C7C4BA] bg-white text-transparent"
+            {steps.map((step) => {
+              const target = !step.complete
+                ? mapStepToSection(step.key)
+                : null;
+              return (
+                <button
+                  key={step.key}
+                  type="button"
+                  disabled={!target}
+                  onClick={() => {
+                    if (target) onNavigate(target);
+                  }}
+                  className={`flex items-center gap-3 border px-3.5 py-3 text-left transition-colors ${
+                    step.complete
+                      ? "border-[#D6DDD8] bg-[#F5F7F5]"
+                      : target
+                        ? "cursor-pointer border-[#E3E1DA] bg-[#FAF9F6] hover:border-[#2C3E35]"
+                        : "border-[#E3E1DA] bg-[#FAF9F6]"
                   }`}
                 >
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                </span>
-                <span className="text-[14px] font-medium text-[#111315]">
-                  {step.title}
-                </span>
-              </div>
-            ))}
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center border ${
+                      step.complete
+                        ? "border-[#2C3E35] bg-[#2C3E35] text-white"
+                        : "border-[#C7C4BA] bg-white text-transparent"
+                    }`}
+                  >
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                  <span className="text-[14px] font-medium text-[#111315]">
+                    {step.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -156,41 +186,38 @@ export function OverviewSection({
         <div className="border border-[#E3E1DA] bg-white p-5 sm:p-6 lg:col-span-5">
           <h2 className="text-[17px] font-bold text-[#111315]">Updates</h2>
           <div className="mt-3 space-y-2.5">
-            {readyToApproveCount > 0 && (
-              <button
-                type="button"
-                onClick={() => onNavigate("products", "Ready for approval")}
-                className="flex w-full cursor-pointer items-center justify-between border border-[#D6DDD8] bg-[#ECEFEA] px-4 py-3 text-left transition-colors hover:bg-[#DFE5E1]"
-              >
-                <span className="text-[14px] font-semibold text-[#2C3E35]">
-                  {readyToApproveCount} listing ready for approval
-                </span>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 text-[#2C3E35]"
-                  aria-hidden="true"
-                />
-              </button>
-            )}
-            {actionRequiredCount > 0 && (
-              <button
-                type="button"
-                onClick={() => onNavigate("products", "Action required")}
-                className="flex w-full cursor-pointer items-center justify-between border border-[#EED9C7] bg-[#FDF4EC] px-4 py-3 text-left transition-colors hover:bg-[#FAEBDD]"
-              >
-                <span className="text-[14px] font-semibold text-[#8A4414]">
-                  {actionRequiredCount} item needs action
-                </span>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 text-[#8A4414]"
-                  aria-hidden="true"
-                />
-              </button>
-            )}
+            {updates.map((upd) => {
+              const uiStatus = mapUpdateStatusToUi(upd.status);
+              const isAction = upd.status === "action_required";
+              return (
+                <button
+                  key={upd.status}
+                  type="button"
+                  onClick={() => onNavigate("products", uiStatus)}
+                  className={`flex w-full cursor-pointer items-center justify-between border px-4 py-3 text-left transition-colors ${
+                    isAction
+                      ? "border-[#EED9C7] bg-[#FDF4EC] hover:bg-[#FAEBDD]"
+                      : "border-[#D6DDD8] bg-[#ECEFEA] hover:bg-[#DFE5E1]"
+                  }`}
+                >
+                  <span
+                    className={`text-[14px] font-semibold ${
+                      isAction ? "text-[#8A4414]" : "text-[#2C3E35]"
+                    }`}
+                  >
+                    {upd.message}
+                  </span>
+                  <ArrowRight
+                    className={`h-4 w-4 shrink-0 ${
+                      isAction ? "text-[#8A4414]" : "text-[#2C3E35]"
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
             <div className="border border-[#E3E1DA] bg-[#FAF9F6] px-4 py-3">
-              <p className="text-[13.5px] text-[#5A5D65]">
-                Matching barcodes link to Ample&rsquo;s centralised catalogue
-                automatically.
-              </p>
+              <p className="text-[13.5px] text-[#5A5D65]">{notice}</p>
             </div>
           </div>
         </div>
@@ -207,29 +234,33 @@ export function OverviewSection({
             onClick={() => onNavigate("products")}
             className="inline-flex cursor-pointer items-center gap-1 text-[13.5px] font-semibold text-[#2C3E35] underline underline-offset-4 hover:text-[#202E27]"
           >
-            <span>All ({products.length})</span>
+            <span>All ({counts?.all ?? 0})</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-          {statusCounts.map((item) => (
-            <button
-              key={item.status}
-              type="button"
-              onClick={() => onNavigate("products", item.status)}
-              className="flex min-h-[72px] cursor-pointer items-center justify-between gap-2 border border-[#E3E1DA] bg-white px-3 py-3 text-left transition-colors hover:border-[#2C3E35] hover:bg-[#F5F7F5] sm:px-3.5"
-            >
-              <span
-                className={`truncate border px-1.5 py-0.5 text-[10.5px] font-semibold sm:px-2 sm:text-[11px] ${item.badgeClass}`}
+          {API_TO_UI_STATUS.map(({ apiKey, uiStatus }) => {
+            const meta = PRODUCT_STATUS_META[uiStatus];
+            const count = counts ? counts[apiKey] : 0;
+            return (
+              <button
+                key={apiKey}
+                type="button"
+                onClick={() => onNavigate("products", uiStatus)}
+                className="flex min-h-[72px] cursor-pointer items-center justify-between gap-2 border border-[#E3E1DA] bg-white px-3 py-3 text-left transition-colors hover:border-[#2C3E35] hover:bg-[#F5F7F5] sm:px-3.5"
               >
-                {item.status}
-              </span>
-              <span className="shrink-0 text-[18px] font-bold text-[#111315] sm:text-[20px]">
-                {item.count}
-              </span>
-            </button>
-          ))}
+                <span
+                  className={`truncate border px-1.5 py-0.5 text-[10.5px] font-semibold sm:px-2 sm:text-[11px] ${meta.badgeClass}`}
+                >
+                  {uiStatus}
+                </span>
+                <span className="shrink-0 text-[18px] font-bold text-[#111315] sm:text-[20px]">
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

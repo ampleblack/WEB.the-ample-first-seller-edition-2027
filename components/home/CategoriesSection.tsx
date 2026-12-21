@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRightIcon as ArrowRight,
   FolderIcon as FolderOpen,
@@ -8,29 +8,59 @@ import {
   TrashIcon as Trash2,
   XIcon as X,
 } from "./Icons";
-import type { SellerCategory, SellerProduct } from "./types";
+import {
+  createCustomerCategory,
+  CustomerApiError,
+  type CustomerCategoryItem,
+  deleteCustomerCategory,
+  listCustomerCategories,
+} from "@/lib/customerApi";
 
 interface CategoriesSectionProps {
-  categories: SellerCategory[];
-  products: SellerProduct[];
-  onAddCategory: (name: string) => void;
-  onDeleteCategory: (id: string) => void;
   onViewCategoryProducts: (categoryId: string) => void;
+  onCategoriesChanged?: () => void;
 }
 
 export function CategoriesSection({
-  categories,
-  products,
-  onAddCategory,
-  onDeleteCategory,
   onViewCategoryProducts,
+  onCategoriesChanged,
 }: CategoriesSectionProps) {
+  const [categories, setCategories] = useState<CustomerCategoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [pendingDeleteCat, setPendingDeleteCat] =
-    useState<SellerCategory | null>(null);
+    useState<CustomerCategoryItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const loadCategories = useCallback(async () => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const items = await listCustomerCategories();
+      setCategories(items);
+    } catch (err) {
+      setListError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to load categories."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadCategories();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadCategories]);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -42,7 +72,7 @@ export function CategoriesSection({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsModalOpen(false);
-        setError(null);
+        setModalError(null);
       }
     };
 
@@ -55,34 +85,62 @@ export function CategoriesSection({
 
   const openModal = () => {
     setNewName("");
-    setError(null);
+    setModalError(null);
     setIsModalOpen(true);
   };
 
   const closeModal = () => {
     setIsModalOpen(false);
-    setError(null);
+    setModalError(null);
   };
 
-  const handleAdd = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleAdd = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) {
-      setError("Please enter a category name.");
+      setModalError("Please enter a category name.");
       return;
     }
-    if (
-      categories.some(
-        (c) => c.name.toLowerCase() === trimmed.toLowerCase()
-      )
-    ) {
-      setError("This category already exists.");
-      return;
+    if (busy) return;
+    setBusy(true);
+    setModalError(null);
+    try {
+      const created = await createCustomerCategory(trimmed);
+      setCategories((prev) => [...prev, created]);
+      setNewName("");
+      setIsModalOpen(false);
+      onCategoriesChanged?.();
+    } catch (err) {
+      setModalError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to create category."
+      );
+    } finally {
+      setBusy(false);
     }
-    onAddCategory(trimmed);
-    setNewName("");
-    setError(null);
-    setIsModalOpen(false);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteCat || busy) return;
+    setBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteCustomerCategory(pendingDeleteCat.id);
+      setCategories((prev) =>
+        prev.filter((c) => c.id !== pendingDeleteCat.id)
+      );
+      setPendingDeleteCat(null);
+      onCategoriesChanged?.();
+    } catch (err) {
+      setDeleteError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to delete category."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -102,8 +160,17 @@ export function CategoriesSection({
         </button>
       </div>
 
-      {/* Category Cards Grid or Default Empty State */}
-      {categories.length === 0 ? (
+      {listError && (
+        <div className="border border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-medium text-red-700">
+          {listError}
+        </div>
+      )}
+
+      {loading && categories.length === 0 ? (
+        <div className="border border-[#E3E1DA] bg-white p-10 text-center text-sm text-[#5A5D65]">
+          Loading categories...
+        </div>
+      ) : categories.length === 0 ? (
         <div className="border border-[#E3E1DA] bg-white p-10 text-center sm:p-12">
           <span className="mx-auto flex h-12 w-12 items-center justify-center bg-[#ECEFEA] text-[#2C3E35]">
             <FolderOpen className="h-5 w-5" aria-hidden="true" />
@@ -126,89 +193,90 @@ export function CategoriesSection({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {categories.map((cat) => {
-            const categoryProducts = products.filter((p) =>
-              p.categoryIds.includes(cat.id)
-            );
-
-            return (
-              <div
-                key={cat.id}
-                className="flex flex-col justify-between border border-[#E3E1DA] bg-white p-5 transition-colors hover:border-[#2C3E35]"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-[#ECEFEA] text-[#2C3E35]">
-                        <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <h3 className="text-[16px] font-bold text-[#111315]">
-                        {cat.name}
-                      </h3>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setPendingDeleteCat(cat)}
-                      aria-label={`Delete ${cat.name}`}
-                      title={`Delete ${cat.name}`}
-                      className="cursor-pointer p-1.5 text-black/40 transition-colors hover:text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
+          {categories.map((cat) => (
+            <div
+              key={cat.id}
+              className="flex flex-col justify-between border border-[#E3E1DA] bg-white p-5 transition-colors hover:border-[#2C3E35]"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-[#ECEFEA] text-[#2C3E35]">
+                      <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <h3 className="text-[16px] font-bold text-[#111315]">
+                      {cat.name}
+                    </h3>
                   </div>
 
-                  <p className="mt-1.5 text-[13.5px] text-black/60">
-                    {categoryProducts.length}{" "}
-                    {categoryProducts.length === 1 ? "product" : "products"}
-                  </p>
-
-                  {categoryProducts.length > 0 && (
-                    <ul className="mt-3 space-y-1.5 border-t border-black/10 pt-3">
-                      {categoryProducts.slice(0, 3).map((prod) => (
-                        <li
-                          key={prod.id}
-                          className="flex items-center justify-between gap-2 text-[13px]"
-                        >
-                          <span className="truncate font-medium text-black">
-                            {prod.name}
-                          </span>
-                          <span className="shrink-0 text-[12px] text-black/55">
-                            ₹{prod.sellingPrice || "—"}
-                          </span>
-                        </li>
-                      ))}
-                      {categoryProducts.length > 3 && (
-                        <li className="text-[12px] text-black/50">
-                          +{categoryProducts.length - 3} more
-                        </li>
-                      )}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#ECEAE3] pt-3">
-                  <span
-                    className={`truncate px-2 py-0.5 text-[11.5px] font-medium ${
-                      cat.mappedTo
-                        ? "bg-[#ECEFEA] text-[#2C3E35]"
-                        : "bg-[#F4F2EC] text-[#5A5D65]"
-                    }`}
-                  >
-                    {cat.mappedTo ? `Ample: ${cat.mappedTo}` : "Pending mapping"}
-                  </span>
                   <button
                     type="button"
-                    onClick={() => onViewCategoryProducts(cat.id)}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[13px] font-semibold text-[#2C3E35] underline underline-offset-4 hover:text-[#202E27]"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDeleteCat(cat);
+                    }}
+                    aria-label={`Delete ${cat.name}`}
+                    title={`Delete ${cat.name}`}
+                    className="cursor-pointer p-1.5 text-black/40 transition-colors hover:text-red-600"
                   >
-                    <span>View products</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
+
+                <p className="mt-1.5 text-[13.5px] text-black/60">
+                  {cat.productCount}{" "}
+                  {cat.productCount === 1 ? "product" : "products"}
+                </p>
+
+                {cat.preview.length > 0 && (
+                  <ul className="mt-3 space-y-1.5 border-t border-black/10 pt-3">
+                    {cat.preview.map((prod) => (
+                      <li
+                        key={prod.id}
+                        className="flex items-center justify-between gap-2 text-[13px]"
+                      >
+                        <span className="truncate font-medium text-black">
+                          {prod.name}
+                        </span>
+                        <span className="shrink-0 text-[12px] text-black/55">
+                          {prod.sellingPricePaise !== null
+                            ? `₹${(prod.sellingPricePaise / 100).toFixed(0)}`
+                            : "—"}
+                        </span>
+                      </li>
+                    ))}
+                    {cat.productCount > cat.preview.length && (
+                      <li className="text-[12px] text-black/50">
+                        +{cat.productCount - cat.preview.length} more
+                      </li>
+                    )}
+                  </ul>
+                )}
               </div>
-            );
-          })}
+
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#ECEAE3] pt-3">
+                <span
+                  className={`truncate px-2 py-0.5 text-[11.5px] font-medium ${
+                    cat.ampleCategory
+                      ? "bg-[#ECEFEA] text-[#2C3E35]"
+                      : "bg-[#F4F2EC] text-[#5A5D65]"
+                  }`}
+                >
+                  {cat.ampleCategory
+                    ? `Ample: ${cat.ampleCategory}`
+                    : "Pending mapping"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onViewCategoryProducts(cat.id)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[13px] font-semibold text-[#2C3E35] underline underline-offset-4 hover:text-[#202E27]"
+                >
+                  <span>View products</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -264,14 +332,14 @@ export function CategoriesSection({
                 value={newName}
                 onChange={(e) => {
                   setNewName(e.target.value);
-                  if (error) setError(null);
+                  if (modalError) setModalError(null);
                 }}
                 placeholder="e.g., Power Banks, Adapters"
                 className="mt-2 h-[48px] w-full rounded-none border border-black/25 bg-white px-4 text-[15px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
               />
-              {error && (
+              {modalError && (
                 <p className="mt-2 text-[13px] font-medium text-red-600">
-                  {error}
+                  {modalError}
                 </p>
               )}
 
@@ -285,15 +353,17 @@ export function CategoriesSection({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex h-[46px] w-full cursor-pointer items-center justify-center bg-[#2C3E35] px-6 text-[14.5px] font-semibold text-white transition-colors hover:bg-[#202E27] sm:w-auto"
+                  disabled={busy}
+                  className="inline-flex h-[46px] w-full cursor-pointer items-center justify-center bg-[#2C3E35] px-6 text-[14.5px] font-semibold text-white transition-colors hover:bg-[#202E27] disabled:opacity-60 sm:w-auto"
                 >
-                  Add Category
+                  {busy ? "Adding..." : "Add Category"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
       {/* Delete Category Warning Modal */}
       {pendingDeleteCat && (
         <div
@@ -326,18 +396,20 @@ export function CategoriesSection({
               Delete &ldquo;{pendingDeleteCat.name}&rdquo;?
             </h2>
             <p className="mt-2 text-[14px] leading-relaxed text-[#5A5D65]">
-              This category will be permanently deleted.{" "}
-              {(() => {
-                const count = products.filter((p) =>
-                  p.categoryIds.includes(pendingDeleteCat.id)
-                ).length;
-                return count > 0
-                  ? `${count} ${
-                      count === 1 ? "product is" : "products are"
-                    } currently in this category and will be unlinked.`
-                  : "No products are currently assigned to this category.";
-              })()}
+              {pendingDeleteCat.productCount > 0
+                ? `${pendingDeleteCat.productCount} ${
+                    pendingDeleteCat.productCount === 1
+                      ? "product is"
+                      : "products are"
+                  } currently in this category. Move or remove them first.`
+                : "No products are currently assigned to this category."}
             </p>
+
+            {deleteError && (
+              <p className="mt-3 text-[13px] font-medium text-red-600">
+                {deleteError}
+              </p>
+            )}
 
             <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
               <button
@@ -349,13 +421,11 @@ export function CategoriesSection({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onDeleteCategory(pendingDeleteCat.id);
-                  setPendingDeleteCat(null);
-                }}
-                className="inline-flex h-[44px] w-full cursor-pointer items-center justify-center bg-red-600 px-5 text-[14px] font-semibold text-white transition-colors hover:bg-red-700 sm:w-auto"
+                disabled={busy}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex h-[44px] w-full cursor-pointer items-center justify-center bg-red-600 px-5 text-[14px] font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-60 sm:w-auto"
               >
-                Delete Category
+                {busy ? "Deleting..." : "Delete Category"}
               </button>
             </div>
           </div>

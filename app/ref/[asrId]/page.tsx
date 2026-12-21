@@ -1,22 +1,53 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AmpleWordmark } from "@/components/AmpleWordmark";
 import {
-  findInvitationByAsrId,
   InvitationResultCard,
+  type VerifiedInvitation,
 } from "@/components/InvitationResultCard";
+import { lookupInvitation } from "@/lib/customerApi";
 
 function RefLookupContent() {
   const params = useParams<{ asrId: string }>();
   const router = useRouter();
-  const rawParam = decodeURIComponent(params?.asrId ?? "");
-  const matchedInvitation = findInvitationByAsrId(rawParam);
+  const rawParam = decodeURIComponent(params?.asrId ?? "").trim().toUpperCase();
 
-  const [retryId, setRetryId] = useState(rawParam.toUpperCase());
+  const [matchedInvitation, setMatchedInvitation] =
+    useState<VerifiedInvitation | null>(null);
+  const [loading, setLoading] = useState(Boolean(rawParam));
+  const [retryId, setRetryId] = useState(rawParam);
+
+  useEffect(() => {
+    if (!rawParam) return;
+    let cancelled = false;
+    async function run() {
+      try {
+        const res = await lookupInvitation(rawParam);
+        if (!cancelled) {
+          setMatchedInvitation({
+            asrId: rawParam,
+            sellerName: res.profile.name,
+            businessName: res.profile.storeName,
+            avatar: res.profile.avatarUrl,
+            lookupToken: res.lookupToken,
+            expiresIn: res.expiresIn,
+          });
+        }
+      } catch {
+        if (!cancelled) setMatchedInvitation(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [rawParam]);
 
   const handleRetry = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -69,37 +100,37 @@ function RefLookupContent() {
             />
           </div>
 
-          {matchedInvitation ? (
-            matchedInvitation.verificationStatus === "pending" ? (
-              <InvitationResultCard invitation={matchedInvitation} />
-            ) : (
-              <div>
-                <h1
-                  className="text-center text-[28px] font-bold leading-[1.08] tracking-[-0.03em] text-black sm:text-[34px]"
-                  style={{
-                    fontFamily:
-                      "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
-                  }}
-                >
-                  Welcome back.
-                </h1>
-                <p
-                  className="mt-2 text-center text-[14.5px] text-black/60 sm:text-[15px]"
-                  style={{
-                    fontFamily:
-                      "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
-                  }}
-                >
-                  We found your verified seller profile for{" "}
-                  <span className="font-mono font-bold text-black">
-                    {matchedInvitation.asrId}
-                  </span>
-                  .
-                </p>
+          {loading ? (
+            <div className="p-8 text-center font-mono text-[12px] uppercase tracking-[0.14em] text-black/50">
+              Checking invitation...
+            </div>
+          ) : matchedInvitation ? (
+            <div>
+              <h1
+                className="text-center text-[28px] font-bold leading-[1.08] tracking-[-0.03em] text-black sm:text-[34px]"
+                style={{
+                  fontFamily:
+                    "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+                }}
+              >
+                Welcome back.
+              </h1>
+              <p
+                className="mt-2 text-center text-[14.5px] text-black/60 sm:text-[15px]"
+                style={{
+                  fontFamily:
+                    "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+                }}
+              >
+                We found your seller invitation for{" "}
+                <span className="font-mono font-bold text-black">
+                  {matchedInvitation.asrId}
+                </span>
+                .
+              </p>
 
-                <InvitationResultCard invitation={matchedInvitation} />
-              </div>
-            )
+              <InvitationResultCard invitation={matchedInvitation} />
+            </div>
           ) : (
             <div className="relative rounded-none border border-black/15 bg-white p-6 text-black shadow-[0_24px_70px_-28px_rgba(0,0,0,0.2)] sm:p-10">
               <div

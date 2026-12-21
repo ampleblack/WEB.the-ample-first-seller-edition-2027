@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { PlusIcon as Plus } from "@/components/home/Icons";
 import { AmpleWordmark } from "@/components/AmpleWordmark";
 import { CategoriesSection } from "@/components/home/CategoriesSection";
@@ -9,17 +10,27 @@ import { MyBusinessSection } from "@/components/home/MyBusinessSection";
 import { OverviewSection } from "@/components/home/OverviewSection";
 import { ProductsSection } from "@/components/home/ProductsSection";
 import {
-  INITIAL_BUSINESS,
-  INITIAL_CATEGORIES,
-  INITIAL_PRODUCTS,
-  type BusinessProfile,
+  clearCustomerSession,
+  CustomerApiError,
+  type CustomerDashboardData,
+  type CustomerSellerProfile,
+  getCustomerAccessTokenRemainingSeconds,
+  getCustomerDashboard,
+  getCustomerMe,
+  getCustomerSession,
+  logoutCustomerSession,
+  refreshCustomerSession,
+} from "@/lib/customerApi";
+import {
   type PortalSection,
   type ProductStatus,
-  type SellerCategory,
-  type SellerProduct,
 } from "@/components/home/types";
 
-const STORAGE_KEY = "ample_first_seller_portal_v1";
+function formatTimer(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 const PRIMARY_TABS: { id: PortalSection; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -29,6 +40,7 @@ const PRIMARY_TABS: { id: PortalSection; label: string }[] = [
 ];
 
 export default function SellerPortalHomePage() {
+  const router = useRouter();
   const [activeSection, setActiveSection] = useState<PortalSection>("overview");
   const [statusFilter, setStatusFilter] = useState<ProductStatus | "All">(
     "All"
@@ -36,57 +48,84 @@ export default function SellerPortalHomePage() {
   const [categoryFilter, setCategoryFilter] = useState<string | "All">("All");
   const [isAddingProduct, setIsAddingProduct] = useState(false);
 
-  const [business, setBusiness] = useState<BusinessProfile>(INITIAL_BUSINESS);
-  const [categories, setCategories] =
-    useState<SellerCategory[]>(INITIAL_CATEGORIES);
-  const [products, setProducts] = useState<SellerProduct[]>(INITIAL_PRODUCTS);
-  const [hydrated, setHydrated] = useState(false);
+  const [seller, setSeller] = useState<CustomerSellerProfile | null>(null);
+  const [dashboard, setDashboard] = useState<CustomerDashboardData | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [sessionSeconds, setSessionSeconds] = useState<number>(0);
 
-  // Hydrate persisted seller portal data once on client mount
-  useEffect(() => {
-    const frameId = window.requestAnimationFrame(() => {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as {
-            business?: BusinessProfile;
-            categories?: SellerCategory[];
-            products?: SellerProduct[];
-          };
-          if (parsed.business) setBusiness(parsed.business);
-          if (parsed.categories) setCategories(parsed.categories);
-          if (parsed.products) {
-            setProducts(
-              parsed.products.map((p) => ({
-                ...p,
-                categoryIds: Array.isArray(p.categoryIds)
-                  ? p.categoryIds
-                  : p.categoryId
-                    ? [p.categoryId]
-                    : [],
-              }))
-            );
-          }
-        }
-      } catch {
-        // Ignore invalid localStorage payloads
-      }
-      setHydrated(true);
-    });
-    return () => window.cancelAnimationFrame(frameId);
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
+  const loadOverview = useCallback(async () => {
+    setOverviewLoading(true);
+    setOverviewError(null);
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ business, categories, products })
+      const [me, dash] = await Promise.all([
+        getCustomerMe(),
+        getCustomerDashboard(),
+      ]);
+      setSeller(me);
+      setDashboard(dash);
+    } catch (err) {
+      if (err instanceof CustomerApiError && err.statusCode === 401) {
+        clearCustomerSession();
+        router.replace("/");
+        return;
+      }
+      setOverviewError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to load seller dashboard."
       );
-    } catch {
-      // Ignore storage quota errors
+    } finally {
+      setOverviewLoading(false);
     }
-  }, [hydrated, business, categories, products]);
+  }, [router]);
+
+  // Auth guard + real-time session timer + auto-refresh before expiry
+  useEffect(() => {
+    const ses = getCustomerSession();
+    if (!ses) {
+      clearCustomerSession();
+      router.replace("/");
+      return;
+    }
+    const initTimer = window.setTimeout(() => {
+      setSeller(ses.seller);
+      setSessionSeconds(getCustomerAccessTokenRemainingSeconds());
+      void loadOverview();
+    }, 0);
+
+    let refreshing = false;
+    const interval = window.setInterval(() => {
+      const current = getCustomerSession();
+      if (!current) {
+        clearCustomerSession();
+        router.replace("/");
+        return;
+      }
+      const rem = getCustomerAccessTokenRemainingSeconds();
+      setSessionSeconds(rem);
+      if (rem <= 15 && !refreshing) {
+        refreshing = true;
+        void refreshCustomerSession()
+          .then((updated) => {
+            if (!updated) {
+              clearCustomerSession();
+              router.replace("/");
+            } else {
+              setSessionSeconds(getCustomerAccessTokenRemainingSeconds());
+            }
+          })
+          .finally(() => {
+            refreshing = false;
+          });
+      }
+    }, 1000);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [router, loadOverview]);
 
   const handleNavigate = (
     section: PortalSection,
@@ -97,72 +136,19 @@ export default function SellerPortalHomePage() {
     setIsAddingProduct(false);
     setStatusFilter(nextStatusFilter ?? "All");
     setCategoryFilter(nextCategoryFilter ?? "All");
+    if (section === "overview") {
+      void loadOverview();
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutCustomerSession();
+    router.replace("/");
   };
 
   const handleStartAddProduct = () => {
     setActiveSection("products");
     setIsAddingProduct(true);
-  };
-
-  const handleAddCategory = (name: string) => {
-    setCategories((prev) => [
-      ...prev,
-      { id: `cat-${Date.now()}`, name },
-    ]);
-  };
-
-  const handleDeleteCategory = (id: string) => {
-    setCategories((prev) => prev.filter((c) => c.id !== id));
-    setProducts((prev) =>
-      prev.map((p) => ({
-        ...p,
-        categoryIds: p.categoryIds.filter((cid) => cid !== id),
-      }))
-    );
-    if (categoryFilter === id) {
-      setCategoryFilter("All");
-    }
-  };
-
-  const handleDeleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-  };
-
-  const handleSaveProduct = (
-    product: SellerProduct,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _mode: "draft" | "submit"
-  ) => {
-    setProducts((prev) => {
-      const exists = prev.some((p) => p.id === product.id);
-      if (exists) {
-        return prev.map((p) => (p.id === product.id ? product : p));
-      }
-      return [product, ...prev];
-    });
-    setStatusFilter("All");
-  };
-
-  const handleUpdateOffer = (
-    id: string,
-    sellingPrice: string,
-    quantity: string
-  ) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, sellingPrice, quantity, updatedAt: "Just now" } : p
-      )
-    );
-  };
-
-  const handleApproveListing = (id: string) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? { ...p, status: "Launch ready", updatedAt: "Just now" }
-          : p
-      )
-    );
   };
 
   return (
@@ -186,7 +172,7 @@ export default function SellerPortalHomePage() {
               />
             </Link>
             <span className="hidden border border-[#D6DDD8] bg-[#ECEFEA] px-2 py-0.5 text-[11px] font-semibold text-[#2C3E35] xs:inline-block sm:inline-block">
-              ABC-123
+              {seller ? `ASR ${seller.asrId}` : "..."}
             </span>
           </div>
 
@@ -213,14 +199,28 @@ export default function SellerPortalHomePage() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={handleStartAddProduct}
-            className="inline-flex h-[42px] cursor-pointer items-center gap-1.5 bg-[#2C3E35] px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#202E27]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Add Product</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <span
+              className="hidden border border-[#E3E1DA] bg-[#FAF9F6] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#5A5D65] sm:inline-flex"
+            >
+              Session {formatTimer(sessionSeconds)}
+            </span>
+            <button
+              type="button"
+              onClick={handleStartAddProduct}
+              className="inline-flex h-[42px] cursor-pointer items-center gap-1.5 bg-[#2C3E35] px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#202E27]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Product</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex h-[42px] cursor-pointer items-center border border-[#E3E1DA] bg-white px-3 text-[12.5px] font-semibold text-[#5A5D65] transition-colors hover:border-[#111315] hover:text-[#111315]"
+            >
+              Logout
+            </button>
+          </div>
         </div>
 
         {/* Mobile / Tablet 4 Primary Tabs */}
@@ -253,46 +253,34 @@ export default function SellerPortalHomePage() {
       <main className="mx-auto w-full max-w-[1320px] px-3.5 py-5 pb-12 sm:px-8 sm:py-8 lg:px-10">
         {activeSection === "overview" && (
           <OverviewSection
-            business={business}
-            categories={categories}
-            products={products}
+            seller={seller}
+            dashboard={dashboard}
+            loading={overviewLoading}
+            error={overviewError}
             onNavigate={handleNavigate}
             onStartAddProduct={handleStartAddProduct}
           />
         )}
 
-        {activeSection === "business" && (
-          <MyBusinessSection
-            business={business}
-            onUpdateBusiness={setBusiness}
-          />
-        )}
+        {activeSection === "business" && <MyBusinessSection />}
 
         {activeSection === "categories" && (
           <CategoriesSection
-            categories={categories}
-            products={products}
-            onAddCategory={handleAddCategory}
-            onDeleteCategory={handleDeleteCategory}
             onViewCategoryProducts={(catId) =>
               handleNavigate("products", undefined, catId)
             }
+            onCategoriesChanged={() => void loadOverview()}
           />
         )}
 
         {activeSection === "products" && (
           <ProductsSection
             key={`${statusFilter}-${categoryFilter}`}
-            categories={categories}
-            products={products}
             initialStatusFilter={statusFilter}
             initialCategoryFilter={categoryFilter}
             isAdding={isAddingProduct}
             onSetAdding={setIsAddingProduct}
-            onSaveProduct={handleSaveProduct}
-            onUpdateOffer={handleUpdateOffer}
-            onApproveListing={handleApproveListing}
-            onDeleteProduct={handleDeleteProduct}
+            onProductsChanged={() => void loadOverview()}
           />
         )}
       </main>

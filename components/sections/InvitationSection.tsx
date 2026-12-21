@@ -2,10 +2,10 @@
 
 import React, { useState } from "react";
 import {
-  findInvitationByAsrId,
   InvitationResultCard,
   type VerifiedInvitation,
 } from "../InvitationResultCard";
+import { CustomerApiError, lookupInvitation } from "@/lib/customerApi";
 
 export function InvitationSection() {
   const [asrId, setAsrId] = useState("");
@@ -13,10 +13,11 @@ export function InvitationSection() {
   const [status, setStatus] = useState<
     "idle" | "checking" | "error" | "found" | "not_found"
   >("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [matchedInvitation, setMatchedInvitation] =
     useState<VerifiedInvitation | null>(null);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleaned = asrId.trim().toUpperCase();
 
@@ -26,16 +27,27 @@ export function InvitationSection() {
     }
 
     setStatus("checking");
+    setErrorMsg(null);
     setMatchedInvitation(null);
-    setTimeout(() => {
-      const match = findInvitationByAsrId(cleaned);
-      if (match) {
-        setMatchedInvitation(match);
-        setStatus("found");
-      } else {
-        setStatus("not_found");
-      }
-    }, 350);
+    try {
+      const res = await lookupInvitation(cleaned);
+      setMatchedInvitation({
+        asrId: cleaned,
+        sellerName: res.profile.name,
+        businessName: res.profile.storeName,
+        avatar: res.profile.avatarUrl,
+        lookupToken: res.lookupToken,
+        expiresIn: res.expiresIn,
+      });
+      setStatus("found");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof CustomerApiError
+          ? err.message
+          : "No matching invitation found."
+      );
+      setStatus("not_found");
+    }
   };
 
   const isFound = status === "found" && matchedInvitation !== null;
@@ -138,11 +150,8 @@ export function InvitationSection() {
 
                   {status === "not_found" && (
                     <p className="mt-2.5 font-mono text-[12px] text-black/70">
-                      No matching invitation found for{" "}
-                      <span className="font-bold text-black">
-                        {asrId.trim().toUpperCase()}
-                      </span>
-                      . Double-check the code on your pamphlet.
+                      {errorMsg ??
+                        `No matching invitation found for ${asrId.trim().toUpperCase()}.`}
                     </p>
                   )}
 

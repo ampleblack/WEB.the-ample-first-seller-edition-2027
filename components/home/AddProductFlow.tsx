@@ -1,40 +1,53 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CameraCaptureModal } from "./CameraCaptureModal";
+import {
+  MarketplaceListingCard,
+  type MarketplacePreviewData,
+  MarketplacePreviewModal,
+} from "./MarketplacePreviewModal";
 import {
   ArrowLeftIcon as ArrowLeft,
   CameraIcon as Camera,
-  CheckIcon as Check,
   ImagePlusIcon as ImagePlus,
   LayersIcon as Layers,
   XIcon as X,
 } from "./Icons";
 import {
-  CENTRALISED_BARCODE_DIRECTORY,
-  type CaptureSlotKey,
-  type SellerCategory,
-  type SellerProduct,
-} from "./types";
+  checkCustomerBarcode,
+  createCustomerProductDraft,
+  type CustomerBarcodeCheckResult,
+  type CustomerCategoryItem,
+  type CustomerProductPhoto,
+  CustomerApiError,
+  deleteCustomerProductPhoto,
+  getCustomerProduct,
+  submitCustomerProduct,
+  updateCustomerProduct,
+  uploadCustomerProductPhoto,
+} from "@/lib/customerApi";
 
 interface AddProductFlowProps {
-  categories: SellerCategory[];
-  initialDraft?: SellerProduct | null;
+  categories: CustomerCategoryItem[];
+  initialProductId?: string | null;
   onCancel: () => void;
-  onSaveProduct: (product: SellerProduct, mode: "draft" | "submit") => void;
+  onSaved: () => void;
 }
 
+type ApiSlot = CustomerProductPhoto["slot"];
+
 const CAPTURE_SLOTS: {
-  key: CaptureSlotKey;
+  key: ApiSlot;
   label: string;
   note: string;
 }[] = [
   { key: "front", label: "Front photograph", note: "Main face of product" },
   { key: "back", label: "Back photograph", note: "Back details" },
-  { key: "side", label: "Side photographs", note: "If required" },
+  { key: "side", label: "Side photographs", note: "Multiple allowed" },
   { key: "packaging", label: "Packaging photograph", note: "Box or seal" },
   {
-    key: "infoLabel",
+    key: "information_label",
     label: "Product information label",
     note: "Specs or ingredients",
   },
@@ -43,166 +56,220 @@ const CAPTURE_SLOTS: {
     label: "Barcode scan or photograph",
     note: "EAN / UPC label",
   },
-  { key: "mrpLabel", label: "MRP label photograph", note: "Printed price tag" },
+  { key: "mrp_label", label: "MRP label photograph", note: "Printed price tag" },
 ];
 
-const MAX_PHOTOS_PER_SLOT = 5;
+async function dataUrlToFile(dataUrl: string, filename: string): Promise<File> {
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  return new File([blob], filename, { type: blob.type || "image/jpeg" });
+}
 
-function normalizePhotos(
-  raw?: Partial<Record<CaptureSlotKey, string[] | string>>
-): Partial<Record<CaptureSlotKey, string[]>> {
-  if (!raw) return {};
-  const out: Partial<Record<CaptureSlotKey, string[]>> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (!v) continue;
-    out[k as CaptureSlotKey] = Array.isArray(v) ? v : [v];
-  }
-  return out;
+function parseDimensions(
+  raw: string
+): { length?: number; width?: number; height?: number } | null {
+  const nums = raw
+    .split(/[x×,\s]+/i)
+    .map((n) => Number(n.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (nums.length === 0) return null;
+  return {
+    ...(nums[0] ? { length: nums[0] } : {}),
+    ...(nums[1] ? { width: nums[1] } : {}),
+    ...(nums[2] ? { height: nums[2] } : {}),
+  };
 }
 
 export function AddProductFlow({
   categories,
-  initialDraft,
+  initialProductId,
   onCancel,
-  onSaveProduct,
+  onSaved,
 }: AddProductFlowProps) {
-  const [name, setName] = useState(initialDraft?.name ?? "");
-  const [categoryIds, setCategoryIds] = useState<string[]>(() => {
-    if (initialDraft?.categoryIds && initialDraft.categoryIds.length > 0) {
-      return initialDraft.categoryIds;
-    }
-    if (initialDraft?.categoryId) {
-      return [initialDraft.categoryId];
-    }
-    return categories[0]?.id ? [categories[0].id] : [];
-  });
-  const [brand, setBrand] = useState(initialDraft?.brand ?? "");
-  const [barcode, setBarcode] = useState(initialDraft?.barcode ?? "");
-  const [modelNumber, setModelNumber] = useState(
-    initialDraft?.modelNumber ?? ""
+  const [productId, setProductId] = useState<string | null>(
+    initialProductId ?? null
   );
-  const [mrp, setMrp] = useState(initialDraft?.mrp ?? "");
-  const [sellingPrice, setSellingPrice] = useState(
-    initialDraft?.sellingPrice ?? ""
-  );
-  const [quantity, setQuantity] = useState(initialDraft?.quantity ?? "");
-  const [netWeight, setNetWeight] = useState(initialDraft?.netWeight ?? "");
-  const [packedWeight, setPackedWeight] = useState(
-    initialDraft?.packedWeight ?? ""
-  );
-  const [packedWeightUnknown, setPackedWeightUnknown] = useState(
-    initialDraft?.packedWeightUnknown ?? false
-  );
-  const [dimensions, setDimensions] = useState(initialDraft?.dimensions ?? "");
-  const [variant, setVariant] = useState(initialDraft?.variant ?? "");
-  const [expiryDate, setExpiryDate] = useState(initialDraft?.expiryDate ?? "");
-  const [warranty, setWarranty] = useState(initialDraft?.warranty ?? "");
-  const [additionalInfo, setAdditionalInfo] = useState(
-    initialDraft?.additionalInfo ?? ""
-  );
-  const [photos, setPhotos] = useState<Partial<Record<CaptureSlotKey, string[]>>>(
-    () =>
-      normalizePhotos(
-        initialDraft?.photos as
-          | Partial<Record<CaptureSlotKey, string[] | string>>
-          | undefined
-      )
-  );
-  const [activeCameraSlot, setActiveCameraSlot] =
-    useState<CaptureSlotKey | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(initialProductId));
+  const [busy, setBusy] = useState(false);
 
-  const centralisedMatch = useMemo(() => {
+  const [name, setName] = useState("");
+  const [categoryIds, setCategoryIds] = useState<string[]>(() =>
+    categories[0]?.id ? [categories[0].id] : []
+  );
+  const [brand, setBrand] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [modelNumber, setModelNumber] = useState("");
+  const [mrp, setMrp] = useState("");
+  const [sellingPrice, setSellingPrice] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [netWeight, setNetWeight] = useState("");
+  const [packedWeight, setPackedWeight] = useState("");
+  const [packedWeightUnknown, setPackedWeightUnknown] = useState(false);
+  const [dimensions, setDimensions] = useState("");
+  const [variant, setVariant] = useState("");
+  const [expiryMonth, setExpiryMonth] = useState("");
+  const [warranty, setWarranty] = useState("");
+  const [additionalInfo, setAdditionalInfo] = useState("");
+  const [photos, setPhotos] = useState<CustomerProductPhoto[]>([]);
+  const [actionNote, setActionNote] = useState<string | null>(null);
+  const [requiredSlots, setRequiredSlots] = useState<string[]>([]);
+
+  const [activeCameraSlot, setActiveCameraSlot] = useState<ApiSlot | null>(
+    null
+  );
+  const [barcodeResult, setBarcodeResult] =
+    useState<CustomerBarcodeCheckResult | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  useEffect(() => {
+    if (!initialProductId) return;
+    let cancelled = false;
+    async function load() {
+      try {
+        const p = await getCustomerProduct(initialProductId!);
+        if (cancelled) return;
+        setProductId(p.id);
+        setName(p.name ?? "");
+        setCategoryIds(p.categoryIds ?? []);
+        setBrand(p.brand ?? "");
+        setBarcode(p.barcode ?? "");
+        setModelNumber(p.modelNumber ?? "");
+        setMrp(p.mrpPaise !== null ? String(p.mrpPaise / 100) : "");
+        setSellingPrice(
+          p.sellingPricePaise !== null ? String(p.sellingPricePaise / 100) : ""
+        );
+        setQuantity(String(p.quantity ?? 0));
+        setNetWeight(p.netWeightOrVolume ?? "");
+        setPackedWeight(
+          p.packedWeightGrams !== null ? String(p.packedWeightGrams) : ""
+        );
+        setPackedWeightUnknown(Boolean(p.packedWeightUnknown));
+        if (p.dimensionsCm) {
+          const { length, width, height } = p.dimensionsCm;
+          setDimensions([length, width, height].filter(Boolean).join(" x "));
+        }
+        setVariant(p.variant ?? "");
+        setExpiryMonth(p.expiryMonth ?? "");
+        setWarranty(p.warranty ?? "");
+        setAdditionalInfo(p.additionalInformation ?? "");
+        setPhotos(p.photos ?? []);
+        setActionNote(p.actionNote ?? null);
+        setRequiredSlots(p.requiredSlots ?? []);
+      } catch (err) {
+        if (!cancelled) {
+          setFormError(
+            err instanceof CustomerApiError
+              ? err.message
+              : "Failed to load product details."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProductId]);
+
+  // Debounced barcode check against central catalogue
+  useEffect(() => {
     const clean = barcode.trim();
-    if (!clean) return null;
-    return CENTRALISED_BARCODE_DIRECTORY[clean] ?? null;
+    if (clean.length < 4) {
+      const t = window.setTimeout(() => setBarcodeResult(null), 0);
+      return () => window.clearTimeout(t);
+    }
+    const timer = window.setTimeout(() => {
+      void checkCustomerBarcode(clean)
+        .then((res) => setBarcodeResult(res))
+        .catch(() => setBarcodeResult(null));
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, [barcode]);
 
-  const appendPhoto = (slot: CaptureSlotKey, dataUrl: string) => {
-    setPhotos((prev) => {
-      const current = prev[slot] ?? [];
-      if (current.length >= MAX_PHOTOS_PER_SLOT) return prev;
-      return {
-        ...prev,
-        [slot]: [...current, dataUrl],
-      };
+  const ensureDraftId = async (): Promise<string> => {
+    if (productId) return productId;
+    const created = await createCustomerProductDraft({
+      name: name.trim() || "Untitled Product",
+      categoryIds,
     });
+    setProductId(created.id);
+    return created.id;
+  };
+
+  const handleUploadFile = async (slot: ApiSlot, file: File) => {
+    setBusy(true);
+    setFormError(null);
+    try {
+      const pid = await ensureDraftId();
+      const uploaded = await uploadCustomerProductPhoto(pid, slot, file);
+      setPhotos((prev) =>
+        slot === "side"
+          ? [...prev, uploaded]
+          : [...prev.filter((p) => p.slot !== slot), uploaded]
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to upload photograph."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleGallerySelect = (
-    slot: CaptureSlotKey,
+    slot: ApiSlot,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const existingCount = (photos[slot] ?? []).length;
-    const remaining = Math.max(0, MAX_PHOTOS_PER_SLOT - existingCount);
-    const files = Array.from(e.target.files ?? []).slice(0, remaining);
-    if (files.length === 0) {
-      e.target.value = "";
-      return;
-    }
-
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          appendPhoto(slot, reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
+    if (files.length === 0) return;
+    void (async () => {
+      for (const f of files) {
+        await handleUploadFile(slot, f);
+      }
+    })();
   };
 
-  const removePhoto = (slot: CaptureSlotKey, index: number) => {
-    setPhotos((prev) => {
-      const list = prev[slot] ?? [];
-      const updated = list.filter((_, i) => i !== index);
-      const next = { ...prev };
-      if (updated.length === 0) {
-        delete next[slot];
-      } else {
-        next[slot] = updated;
-      }
-      return next;
-    });
+  const handleCameraCapture = (slot: ApiSlot, dataUrl: string) => {
+    void (async () => {
+      const file = await dataUrlToFile(dataUrl, `${slot}-${Date.now()}.jpg`);
+      await handleUploadFile(slot, file);
+    })();
+  };
+
+  const handleRemovePhoto = async (photoId: string) => {
+    if (!productId || busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await deleteCustomerProductPhoto(productId, photoId);
+      setPhotos((prev) => prev.filter((p) => p.id !== photoId));
+    } catch (err) {
+      setFormError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to remove photograph."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const toggleCategory = (catId: string) => {
     setCategoryIds((prev) =>
-      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
+      prev.includes(catId)
+        ? prev.filter((id) => id !== catId)
+        : [...prev, catId]
     );
   };
 
-  const buildProduct = (mode: "draft" | "submit"): SellerProduct => ({
-    id: initialDraft?.id ?? `prod-${Date.now()}`,
-    name: name.trim() || "Untitled Product",
-    categoryIds,
-    brand: brand.trim() || (centralisedMatch?.brand ?? ""),
-    barcode: barcode.trim(),
-    modelNumber: modelNumber.trim(),
-    mrp: mrp.trim(),
-    sellingPrice: sellingPrice.trim(),
-    quantity: quantity.trim(),
-    netWeight: netWeight.trim(),
-    packedWeight: packedWeightUnknown ? "" : packedWeight.trim(),
-    packedWeightUnknown,
-    dimensions: dimensions.trim(),
-    variant: variant.trim(),
-    expiryDate: expiryDate.trim(),
-    warranty: warranty.trim(),
-    additionalInfo: additionalInfo.trim(),
-    photos,
-    status: mode === "draft" ? "Draft" : "Submitted",
-    centralisedProfile: centralisedMatch
-      ? {
-          officialTitle: centralisedMatch.officialTitle,
-          otherSellersCount: centralisedMatch.otherSellersCount,
-        }
-      : undefined,
-    updatedAt: "Just now",
-  });
-
-  const handleSubmit = (mode: "draft" | "submit") => {
+  const handleSave = async (mode: "draft" | "submit") => {
+    if (busy) return;
     if (mode === "submit") {
       if (!name.trim()) {
         setFormError("Product name is required to submit to Ample.");
@@ -220,91 +287,225 @@ export function AddProductFlow({
         setFormError("Please enter the available quantity.");
         return;
       }
-      if (!packedWeightUnknown && !packedWeight.trim()) {
+      if (!packedWeightUnknown && (!packedWeight.trim() || Number(packedWeight) <= 0)) {
         setFormError(
-          "Enter packed weight or tick 'Mark packed weight as unknown'."
+          "Enter packed weight in grams or tick 'Mark packed weight as unknown'."
         );
         return;
       }
     }
 
+    setBusy(true);
     setFormError(null);
-    onSaveProduct(buildProduct(mode), mode);
+    try {
+      const pid = await ensureDraftId();
+      await updateCustomerProduct(pid, {
+        name: name.trim() || "Untitled Product",
+        categoryIds,
+        brand: brand.trim() || null,
+        barcode: barcode.trim() || null,
+        modelNumber: modelNumber.trim() || null,
+        mrpPaise: mrp.trim() ? Math.round(Number(mrp) * 100) : null,
+        sellingPricePaise: sellingPrice.trim()
+          ? Math.round(Number(sellingPrice) * 100)
+          : null,
+        quantity: quantity.trim() ? Math.max(0, Math.round(Number(quantity))) : 0,
+        netWeightOrVolume: netWeight.trim() || null,
+        packedWeightUnknown,
+        packedWeightGrams: packedWeightUnknown
+          ? null
+          : packedWeight.trim()
+            ? Math.round(Number(packedWeight))
+            : null,
+        dimensionsCm: parseDimensions(dimensions),
+        variant: variant.trim() || null,
+        expiryMonth: expiryMonth.trim() || null,
+        warranty: warranty.trim() || null,
+        additionalInformation: additionalInfo.trim() || null,
+      });
+
+      if (mode === "submit") {
+        await submitCustomerProduct(pid);
+      }
+
+      onSaved();
+    } catch (err) {
+      setFormError(
+        err instanceof CustomerApiError
+          ? err.message
+          : "Failed to save product."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const capturedCount = Object.values(photos).filter(
-    (arr) => (arr?.length ?? 0) > 0
-  ).length;
+  if (loading) {
+    return (
+      <div className="border border-black/15 bg-white p-8 text-center text-sm text-black/60">
+        Loading product...
+      </div>
+    );
+  }
+
+  const distinctSlots = new Set(photos.map((p) => p.slot)).size;
   const activeSlotMeta = activeCameraSlot
     ? CAPTURE_SLOTS.find((s) => s.key === activeCameraSlot)
     : null;
 
+  const selectedCategoryNames = categoryIds
+    .map((id) => categories.find((c) => c.id === id)?.name)
+    .filter((v): v is string => Boolean(v));
+
+  const livePreviewData: MarketplacePreviewData = {
+    name,
+    brand: brand.trim() || null,
+    categories: selectedCategoryNames,
+    modelNumber: modelNumber.trim() || null,
+    variant: variant.trim() || null,
+    barcode: barcode.trim() || null,
+    mrpRupees: mrp.trim() && Number.isFinite(Number(mrp)) ? Number(mrp) : null,
+    sellingPriceRupees:
+      sellingPrice.trim() && Number.isFinite(Number(sellingPrice))
+        ? Number(sellingPrice)
+        : null,
+    quantity:
+      quantity.trim() && Number.isFinite(Number(quantity))
+        ? Math.max(0, Math.round(Number(quantity)))
+        : null,
+    netWeight: netWeight.trim() || null,
+    packedWeightGrams:
+      !packedWeightUnknown &&
+      packedWeight.trim() &&
+      Number.isFinite(Number(packedWeight))
+        ? Math.round(Number(packedWeight))
+        : null,
+    packedWeightUnknown,
+    dimensions: dimensions.trim() || null,
+    expiryMonth: expiryMonth.trim() || null,
+    warranty: warranty.trim() || null,
+    additionalInfo: additionalInfo.trim() || null,
+    photos,
+    statusLabel: "Live Draft Preview",
+  };
+
   return (
     <div className="space-y-6">
-      {/* Top Return Bar */}
-      <div className="border border-black/15 bg-white p-5 sm:p-7">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-[14px] font-semibold text-black/65 transition-colors hover:text-black"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Products</span>
-        </button>
-        <h1 className="mt-2.5 text-[22px] font-bold leading-tight tracking-tight text-black sm:text-[28px]">
-          Show us your product. We&rsquo;ll take care of the rest.
-        </h1>
-      </div>
+      <div className="flex flex-col justify-between gap-4 border border-black/15 bg-white p-5 sm:flex-row sm:items-center sm:p-7">
+        <div>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-[14px] font-semibold text-black/65 transition-colors hover:text-black"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to Products</span>
+          </button>
 
-      {/* Step 1 — Capture product */}
-      <div className="border border-black/15 bg-white p-5 sm:p-7">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[17px] font-bold text-black">
-            1. Capture product
-          </h2>
-          <span className="border border-black/15 bg-neutral-50 px-2.5 py-1 text-[12px] font-semibold text-black/70">
-            {capturedCount}/{CAPTURE_SLOTS.length}
-          </span>
+          <h1 className="mt-3 text-[24px] font-bold tracking-tight text-black sm:text-[28px]">
+            {initialProductId ? "Edit & Submit Product" : "Add Product"}
+          </h1>
+          <p className="mt-1 text-[14px] text-black/60">
+            Capture photographs and basic details. Ample prepares the full
+            centralised listing for your approval.
+          </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="inline-flex h-[44px] shrink-0 cursor-pointer items-center justify-center border border-black bg-white px-5 text-[13.5px] font-semibold text-black transition-colors hover:bg-black hover:text-white"
+        >
+          Preview in Marketplace
+        </button>
+
+        {actionNote && (
+          <div className="mt-4 border-l-4 border-amber-500 bg-amber-50 p-3.5 text-[13.5px] font-medium text-amber-950 sm:col-span-2">
+            Reviewer note: {actionNote}
+            {requiredSlots.length > 0 && (
+              <span className="mt-1 block font-mono text-[11.5px]">
+                Required slots: {requiredSlots.join(", ")}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Live Marketplace Preview + Form Grid */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+        <div className="space-y-6 xl:col-span-8">
+
+      {/* Step 1: Photos */}
+      <div className="border border-black/15 bg-white p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[17px] font-bold text-black">
+              1. Product Photographs
+            </h2>
+            <p className="mt-0.5 text-[13px] text-black/55">
+              {distinctSlots} of {CAPTURE_SLOTS.length} photo types captured
+            </p>
+          </div>
+          {productId && (
+            <span className="font-mono text-[11px] text-black/50">
+              {productId}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-4 border-l-4 border-[#2C3E35] bg-[#ECEFEA] px-4 py-3 text-[13px] leading-relaxed text-[#202E27]">
+          <span className="font-semibold">Don&apos;t worry about studio quality.</span>{" "}
+          Just capture or upload a clear, well-lit picture of your product — our
+          team handles background removal, editing, and marketplace formatting
+          for you.
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {CAPTURE_SLOTS.map((slot) => {
-            const slotPhotos = photos[slot.key] ?? [];
-            const isMaxed = slotPhotos.length >= MAX_PHOTOS_PER_SLOT;
+            const slotPhotos = photos.filter((p) => p.slot === slot.key);
+            const isRequired = requiredSlots.includes(slot.key);
             return (
               <div
                 key={slot.key}
-                className="flex flex-col justify-between border border-[#E3E1DA] bg-[#FAF9F6] p-3.5"
+                className={`border p-4 ${
+                  isRequired
+                    ? "border-amber-500 bg-amber-50/40"
+                    : "border-black/15 bg-neutral-50/50"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-[14px] font-semibold text-[#111315]">
-                    {slot.label}
-                  </p>
-                  {slotPhotos.length > 0 && (
-                    <span className="bg-[#ECEFEA] px-2 py-0.5 text-[11px] font-semibold text-[#2C3E35]">
-                      {slotPhotos.length}/{MAX_PHOTOS_PER_SLOT}
+                  <div>
+                    <p className="text-[13.5px] font-bold text-black">
+                      {slot.label}
+                    </p>
+                    <p className="text-[11.5px] text-black/55">{slot.note}</p>
+                  </div>
+                  {isRequired && (
+                    <span className="bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                      Required
                     </span>
                   )}
                 </div>
 
                 {slotPhotos.length > 0 && (
-                  <div className="mt-3 grid grid-cols-3 gap-1.5">
-                    {slotPhotos.map((src, idx) => (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {slotPhotos.map((ph) => (
                       <div
-                        key={idx}
-                        className="relative aspect-square overflow-hidden border border-[#E3E1DA] bg-white"
+                        key={ph.id}
+                        className="relative aspect-square overflow-hidden border border-black/15 bg-white"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={src}
-                          alt={`${slot.label} ${idx + 1}`}
+                          src={ph.url}
+                          alt={slot.label}
                           className="h-full w-full object-cover"
                         />
                         <button
                           type="button"
-                          onClick={() => removePhoto(slot.key, idx)}
-                          aria-label={`Remove ${slot.label} photo ${idx + 1}`}
-                          className="absolute top-1 right-1 flex h-5 w-5 cursor-pointer items-center justify-center bg-black/75 text-white transition-colors hover:bg-red-600"
+                          disabled={busy}
+                          onClick={() => void handleRemovePhoto(ph.id)}
+                          aria-label="Remove photo"
+                          className="absolute top-1 right-1 flex h-5 w-5 cursor-pointer items-center justify-center bg-black/75 text-white hover:bg-red-600"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -313,30 +514,24 @@ export function AddProductFlow({
                   </div>
                 )}
 
-                <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <div className="mt-3 flex gap-2">
                   <button
                     type="button"
-                    disabled={isMaxed}
+                    disabled={busy}
                     onClick={() => setActiveCameraSlot(slot.key)}
-                    className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 border border-[#2C3E35]/35 bg-white px-2 text-[13px] font-semibold text-[#2C3E35] transition-colors hover:border-[#2C3E35] hover:bg-[#ECEFEA] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 border border-black/25 bg-white px-2.5 py-2 text-[12px] font-semibold text-black hover:border-black disabled:opacity-50"
                   >
-                    <Camera className="h-4 w-4" aria-hidden="true" />
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Camera</span>
                   </button>
-                  <label
-                    className={`inline-flex h-11 items-center justify-center gap-1.5 border border-[#E3E1DA] bg-white px-2 text-[13px] font-medium text-[#111315] transition-colors ${
-                      isMaxed
-                        ? "cursor-not-allowed opacity-45"
-                        : "cursor-pointer hover:border-[#2C3E35]"
-                    }`}
-                  >
-                    <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                  <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 border border-black/25 bg-white px-2.5 py-2 text-[12px] font-semibold text-black hover:border-black">
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Gallery</span>
                     <input
                       type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={isMaxed}
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple={slot.key === "side"}
+                      disabled={busy}
                       onChange={(e) => handleGallerySelect(slot.key, e)}
                       className="sr-only"
                     />
@@ -346,365 +541,303 @@ export function AddProductFlow({
             );
           })}
         </div>
-
-        {activeCameraSlot && activeSlotMeta && (
-          <CameraCaptureModal
-            slotLabel={activeSlotMeta.label}
-            capturedCount={(photos[activeCameraSlot] ?? []).length}
-            maxPhotos={MAX_PHOTOS_PER_SLOT}
-            onCapture={(dataUrl) => appendPhoto(activeCameraSlot, dataUrl)}
-            onClose={() => setActiveCameraSlot(null)}
-          />
-        )}
       </div>
 
-      {/* Step 2 — Product information */}
-      <div className="border border-black/15 bg-white p-5 sm:p-7">
+      {/* Step 2: Details */}
+      <div className="border border-black/15 bg-white p-5 sm:p-7 space-y-5">
         <h2 className="text-[17px] font-bold text-black">
-          2. Product information
+          2. Product Information
         </h2>
 
-        {/* Centralised Catalogue Auto-Match Banner */}
-        {centralisedMatch && (
-          <div className="mt-5 flex items-start gap-3 border border-[#D6DDD8] bg-[#ECEFEA] p-4">
-            <Layers
-              className="mt-0.5 h-5 w-5 shrink-0 text-[#2C3E35]"
-              aria-hidden="true"
-            />
-            <div>
-              <p className="text-[14.5px] font-bold text-[#111315]">
-                Matched Centralised Product: {centralisedMatch.officialTitle}
-              </p>
-              <p className="mt-0.5 text-[13px] text-[#3E4340]">
-                {centralisedMatch.otherSellersCount} other sellers already offer
-                this verified barcode. Ample links your offer to the shared
-                profile — just set your selling price and stock.
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {/* Product name - Required */}
-          <div className="sm:col-span-2 lg:col-span-1">
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black">
-              <span>Product name</span>
-              <span className="font-mono text-[10px] uppercase text-black/60">
-                Required
-              </span>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Product name *
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Samsung 25W Travel Adapter"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              placeholder="e.g. 10,000 mAh Power Bank"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] text-black focus:border-black focus:outline-none"
             />
           </div>
 
-          {/* Categories - Required (multi-select) */}
-          <div className="sm:col-span-2">
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black">
-              <span>Categories (select one or more)</span>
-              <span className="font-mono text-[10px] uppercase text-black/60">
-                Required
-              </span>
-            </label>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {categories.length === 0 ? (
-                <p className="border border-[#E3E1DA] bg-[#FAF9F6] px-3.5 py-2.5 text-[13px] text-[#5A5D65]">
-                  No categories yet. Add one in the Categories tab or save as
-                  draft.
-                </p>
-              ) : (
-                categories.map((cat) => {
-                  const selected = categoryIds.includes(cat.id);
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => toggleCategory(cat.id)}
-                      className={`inline-flex h-[42px] cursor-pointer items-center gap-1.5 border px-3.5 text-[13.5px] font-medium transition-colors ${
-                        selected
-                          ? "border-[#2C3E35] bg-[#2C3E35] text-white"
-                          : "border-[#E3E1DA] bg-white text-[#111315] hover:border-[#2C3E35]"
-                      }`}
-                    >
-                      {selected && (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{cat.name}</span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Brand - If applicable */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Brand</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
-            </label>
-            <input
-              type="text"
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="e.g., Samsung"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
-            />
-          </div>
-
-          {/* Barcode / EAN - If available */}
-          <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Barcode / EAN</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If available
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Barcode (EAN / UPC)
             </label>
             <input
               type="text"
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Try 8806090924518"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[13.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              placeholder="Scan or enter digits"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 font-mono text-[14px] text-black focus:border-black focus:outline-none"
+            />
+            {barcodeResult?.matched && barcodeResult.profile && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 bg-[#ECEFEA] px-2.5 py-1 text-[12px] font-medium text-[#2C3E35]">
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Matched: {barcodeResult.profile.name} (
+                  {barcodeResult.profile.sellerCount} sellers)
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Categories */}
+        <div>
+          <span className="block text-[13px] font-semibold text-black/75">
+            Categories *
+          </span>
+          {categories.length === 0 ? (
+            <p className="mt-1.5 text-[13px] text-red-600">
+              Create at least one category in the Categories tab first.
+            </p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {categories.map((cat) => {
+                const selected = categoryIds.includes(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleCategory(cat.id)}
+                    className={`cursor-pointer border px-3 py-1.5 text-[13px] font-semibold transition-colors ${
+                      selected
+                        ? "border-[#2C3E35] bg-[#2C3E35] text-white"
+                        : "border-black/20 bg-white text-black hover:border-black"
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Brand
+            </label>
+            <input
+              type="text"
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Model number - If applicable */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Model number</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Model number
             </label>
             <input
               type="text"
               value={modelNumber}
               onChange={(e) => setModelNumber(e.target.value)}
-              placeholder="e.g., EP-TA800"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* MRP - If applicable */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>MRP (₹)</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Variant (color / size)
+            </label>
+            <input
+              type="text"
+              value={variant}
+              onChange={(e) => setVariant(e.target.value)}
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className="block text-[13px] font-semibold text-black/75">
+              MRP (₹)
             </label>
             <input
               type="number"
               min="0"
+              step="0.01"
               value={mrp}
               onChange={(e) => setMrp(e.target.value)}
-              placeholder="1699"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Selling price - Required */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black">
-              <span>Selling price (₹)</span>
-              <span className="font-mono text-[10px] uppercase text-black/60">
-                Required
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Selling price (₹) *
             </label>
             <input
               type="number"
-              min="0"
+              min="1"
+              step="0.01"
               value={sellingPrice}
               onChange={(e) => setSellingPrice(e.target.value)}
-              placeholder="1199"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Available quantity - Required */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black">
-              <span>Available quantity</span>
-              <span className="font-mono text-[10px] uppercase text-black/60">
-                Required
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Available stock *
             </label>
             <input
               type="number"
               min="0"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder="12"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
+        </div>
 
-          {/* Net weight / volume - If applicable */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Net weight / volume</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Net weight / volume
             </label>
             <input
               type="text"
               value={netWeight}
               onChange={(e) => setNetWeight(e.target.value)}
-              placeholder="e.g., 52g or 250ml"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              placeholder="e.g. 210 g"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Packed weight - Required or mark unknown */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black">
-              <span>Packed weight</span>
-              <span className="font-mono text-[10px] uppercase text-black/60">
-                Required
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Packed weight (grams)
             </label>
             <input
-              type="text"
+              type="number"
+              min="1"
               disabled={packedWeightUnknown}
-              value={packedWeightUnknown ? "Unknown" : packedWeight}
+              value={packedWeight}
               onChange={(e) => setPackedWeight(e.target.value)}
-              placeholder="e.g., 120g"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none disabled:bg-neutral-100 disabled:text-black/50"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none disabled:bg-neutral-100"
             />
-            <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-black/70">
+            <label className="mt-1.5 inline-flex items-center gap-2 text-[12px] text-black/70 cursor-pointer">
               <input
                 type="checkbox"
                 checked={packedWeightUnknown}
                 onChange={(e) => setPackedWeightUnknown(e.target.checked)}
-                className="h-4 w-4 accent-black"
               />
               <span>Mark packed weight as unknown</span>
             </label>
           </div>
-
-          {/* Package dimensions - If available */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Package dimensions</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If available
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Dimensions (L x W x H cm)
             </label>
             <input
               type="text"
               value={dimensions}
               onChange={(e) => setDimensions(e.target.value)}
-              placeholder="e.g., 10 × 6 × 4 cm"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              placeholder="16 x 9 x 4"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
+        </div>
 
-          {/* Colour / Size / Variant - If applicable */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Colour / Size / Variant</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Expiry month (YYYY-MM)
             </label>
             <input
               type="text"
-              value={variant}
-              onChange={(e) => setVariant(e.target.value)}
-              placeholder="e.g., Black · 25W"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              value={expiryMonth}
+              onChange={(e) => setExpiryMonth(e.target.value)}
+              placeholder="2028-06"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Expiry date - If applicable */}
           <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Expiry date</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
-            </label>
-            <input
-              type="text"
-              value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
-              placeholder="MM / YYYY"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
-            />
-          </div>
-
-          {/* Warranty - If applicable */}
-          <div>
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Warranty</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                If applicable
-              </span>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Warranty
             </label>
             <input
               type="text"
               value={warranty}
               onChange={(e) => setWarranty(e.target.value)}
-              placeholder="e.g., 1 year brand warranty"
-              className="mt-1.5 h-[46px] w-full rounded-none border border-black/25 px-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
-
-          {/* Additional information - Optional */}
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="flex items-center justify-between text-[13px] font-semibold text-black/80">
-              <span>Additional information</span>
-              <span className="font-mono text-[10px] uppercase text-black/45">
-                Optional
-              </span>
+          <div>
+            <label className="block text-[13px] font-semibold text-black/75">
+              Additional info
             </label>
-            <textarea
-              rows={2}
+            <input
+              type="text"
               value={additionalInfo}
               onChange={(e) => setAdditionalInfo(e.target.value)}
-              placeholder="Anything else our catalogue team should know (optional)"
-              className="mt-1.5 w-full rounded-none border border-black/25 p-3.5 text-[14.5px] text-black placeholder:text-black/35 focus:border-black focus:outline-none"
+              className="mt-1.5 h-[44px] w-full border border-black/25 px-3.5 text-[14px] focus:border-black focus:outline-none"
             />
           </div>
         </div>
-      </div>
 
-      {/* Step 3 — Submit */}
-      <div className="border border-black/15 bg-white p-6 sm:p-8">
-        <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-black/55">
-          Step 3 — Submit
-        </span>
         {formError && (
-          <p className="mt-2 text-[14px] font-medium text-red-600">
-            {formError}
-          </p>
+          <p className="text-[13.5px] font-medium text-red-600">{formError}</p>
         )}
 
-        <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+        <div className="flex flex-col gap-3 border-t border-black/10 pt-5 sm:flex-row sm:items-center sm:justify-end">
           <button
             type="button"
-            onClick={() => handleSubmit("draft")}
-            className="inline-flex h-[50px] w-full cursor-pointer items-center justify-center border border-black/25 bg-white px-6 text-[15px] font-semibold text-black transition-colors hover:border-black sm:w-auto"
+            disabled={busy}
+            onClick={() => void handleSave("draft")}
+            className="inline-flex h-[46px] cursor-pointer items-center justify-center border border-black/25 bg-white px-6 text-[14px] font-semibold text-black hover:border-black disabled:opacity-50"
           >
-            Save draft
+            Save Draft
           </button>
           <button
             type="button"
-            onClick={() => handleSubmit("submit")}
-            className="inline-flex h-[50px] w-full cursor-pointer items-center justify-center bg-[#2C3E35] px-7 text-[15px] font-semibold text-white transition-colors hover:bg-[#202E27] sm:w-auto"
+            disabled={busy}
+            onClick={() => void handleSave("submit")}
+            className="inline-flex h-[46px] cursor-pointer items-center justify-center bg-[#2C3E35] px-7 text-[14.5px] font-semibold text-white hover:bg-[#202E27] disabled:opacity-50"
           >
-            Submit to Ample &rarr;
+            {busy ? "Submitting..." : "Submit to Ample"}
           </button>
         </div>
       </div>
+        </div>
+
+        {/* Real-time sticky Marketplace Preview */}
+        <aside className="xl:sticky xl:top-6 xl:col-span-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-black/55">
+              Live Marketplace Preview
+            </span>
+            <span className="text-[11px] font-medium text-emerald-700">
+              Updates in real time
+            </span>
+          </div>
+          <MarketplaceListingCard
+            data={livePreviewData}
+            onOpenFullPreview={() => setPreviewOpen(true)}
+          />
+        </aside>
+      </div>
+
+      {previewOpen && (
+        <MarketplacePreviewModal
+          data={livePreviewData}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
+
+      {activeCameraSlot && activeSlotMeta && (
+        <CameraCaptureModal
+          slotLabel={activeSlotMeta.label}
+          capturedCount={photos.filter((p) => p.slot === activeCameraSlot).length}
+          maxPhotos={activeCameraSlot === "side" ? 5 : 1}
+          onCapture={(dataUrl) => handleCameraCapture(activeCameraSlot, dataUrl)}
+          onClose={() => setActiveCameraSlot(null)}
+        />
+      )}
     </div>
   );
 }

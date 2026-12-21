@@ -5,13 +5,34 @@ import Image from "next/image";
 import Link from "next/link";
 import { AmpleWordmark } from "./AmpleWordmark";
 import { useInviteModal } from "./InviteModalContext";
+import {
+  type CustomerSellerProfile,
+  getCustomerSession,
+  logoutCustomerSession,
+} from "@/lib/customerApi";
 
 export function Navbar() {
   const { openInviteModal } = useInviteModal();
+  const [seller, setSeller] = useState<CustomerSellerProfile | null>(null);
   const [isSpinning, setIsSpinning] = useState(false);
   const [showSoundPrompt, setShowSoundPrompt] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const manuallyPausedRef = useRef(false);
+
+  useEffect(() => {
+    const syncSession = () => {
+      const ses = getCustomerSession();
+      setSeller(ses?.seller ?? null);
+    };
+    const timer = window.setTimeout(syncSession, 0);
+    window.addEventListener("ample-customer-session-changed", syncSession);
+    window.addEventListener("storage", syncSession);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("ample-customer-session-changed", syncSession);
+      window.removeEventListener("storage", syncSession);
+    };
+  }, []);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -315,17 +336,59 @@ export function Navbar() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={openInviteModal}
-              className="inline-flex h-[36px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[2px] bg-black px-3.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-white transition-all duration-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 sm:h-[40px] sm:px-6 sm:text-[12px] sm:tracking-[0.14em]"
-              style={{
-                fontFamily:
-                  "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
-              }}
-            >
-              Verify<span className="hidden sm:inline">&nbsp;My Invite</span>
-            </button>
+            {seller ? (
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/home"
+                  className="inline-flex h-[36px] shrink-0 items-center gap-2 rounded-[2px] border border-black/20 bg-white/90 px-2.5 text-black transition-colors hover:border-black sm:h-[40px] sm:px-3.5"
+                  style={{ fontFamily: "var(--font-inter), sans-serif" }}
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden bg-black text-[10px] font-bold text-white">
+                    {seller.avatarUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={seller.avatarUrl}
+                        alt={seller.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      seller.name
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase() ?? "")
+                        .join("")
+                    )}
+                  </span>
+                  <span className="hidden max-w-[140px] truncate text-[12px] font-semibold sm:inline">
+                    {seller.name}
+                  </span>
+                  <span className="border border-black/15 bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-black/80">
+                    {seller.asrId}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void logoutCustomerSession()}
+                  title="Log out"
+                  className="hidden h-[36px] shrink-0 cursor-pointer items-center justify-center rounded-[2px] border border-black/15 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-black/70 transition-colors hover:border-black hover:text-black sm:inline-flex sm:h-[40px]"
+                  style={{ fontFamily: "var(--font-inter), sans-serif" }}
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={openInviteModal}
+                className="inline-flex h-[36px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[2px] bg-black px-3.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-white transition-all duration-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 sm:h-[40px] sm:px-6 sm:text-[12px] sm:tracking-[0.14em]"
+                style={{
+                  fontFamily:
+                    "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
+                }}
+              >
+                Verify<span className="hidden sm:inline">&nbsp;My Invite</span>
+              </button>
+            )}
           </div>
         </nav>
       </header>
