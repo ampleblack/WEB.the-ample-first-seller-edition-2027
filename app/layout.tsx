@@ -23,7 +23,7 @@ const syne = Syne({
 export const metadata: Metadata = {
   title: "THE AMPLE - First Seller Edition",
   description:
-    "Watch the world's best web designers unleash their skills in THE AMPLE First Seller Edition.",
+    "Invite-only seller onboarding for THE AMPLE First Seller Edition. Establish your store ahead of the Ample Store launch with 0% platform fee, free pickup, and no loss on returns.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
