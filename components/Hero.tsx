@@ -1,13 +1,29 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { AmpleWordmark, TextWithGradientE } from "./AmpleWordmark";
 import { useInviteModal } from "./InviteModalContext";
 
+const APP_PREVIEW_VIDEO_URL = "https://cdn.norest.in/ample_app_demo.mp4";
+
 export function Hero() {
   const { openInviteModal } = useInviteModal();
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [previewOpen]);
 
   return (
     <section className="relative flex w-full flex-col bg-white text-black">
@@ -60,16 +76,17 @@ export function Hero() {
 
           {/* CTA Buttons */}
           <div className="pointer-events-auto relative z-30 mt-8 flex w-full max-w-[320px] flex-col items-stretch justify-center gap-3 sm:mt-10 sm:w-auto sm:max-w-none sm:flex-row sm:items-center sm:gap-4">
-            <Link
-              href="#demo"
-              className="inline-flex h-[48px] items-center justify-center rounded-[3px] bg-black px-8 text-[13px] font-bold uppercase tracking-[0.14em] text-white transition-all duration-200 hover:-translate-y-[1px] hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 sm:h-[50px] sm:px-9 sm:text-[14px]"
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="inline-flex h-[48px] cursor-pointer items-center justify-center rounded-[3px] bg-black px-8 text-[13px] font-bold uppercase tracking-[0.14em] text-white transition-all duration-200 hover:-translate-y-[1px] hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 sm:h-[50px] sm:px-9 sm:text-[14px]"
               style={{
                 fontFamily:
                   "system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif",
               }}
             >
-              Watch the Demo
-            </Link>
+              Preview the App
+            </button>
             <button
               type="button"
               onClick={openInviteModal}
@@ -96,6 +113,36 @@ export function Hero() {
           </span>
         </div>
       </div>
+
+      {/* Full-Screen App Preview Video Modal */}
+      {previewOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xl sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="App Preview"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(false)}
+            aria-label="Close app preview"
+            className="fixed top-4 right-4 z-[60] flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-sm text-white backdrop-blur-md transition-colors hover:bg-white hover:text-black sm:top-6 sm:right-6"
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+
+          <video
+            src={APP_PREVIEW_VIDEO_URL}
+            controls
+            autoPlay
+            playsInline
+            preload="auto"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90dvh] max-w-[92vw] rounded-[4px] bg-black object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </section>
   );
 }
