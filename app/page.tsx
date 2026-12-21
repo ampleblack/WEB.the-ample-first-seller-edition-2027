@@ -1,5 +1,7 @@
 import { Navbar } from "@/components/Navbar";
 import { Hero } from "@/components/Hero";
+import { WhatIsAmpleSection } from "@/components/sections/WhatIsAmpleSection";
+import { WhyInvitedSection } from "@/components/sections/WhyInvitedSection";
 import { AboutSection } from "@/components/sections/AboutSection";
 import { PrivilegeSection } from "@/components/sections/PrivilegeSection";
 import { HowItWorksSection } from "@/components/sections/HowItWorksSection";
@@ -17,6 +19,8 @@ export default function Home() {
         <Navbar />
         <main className="flex flex-1 flex-col">
           <Hero />
+          <WhatIsAmpleSection />
+          <WhyInvitedSection />
           <AboutSection />
           <PrivilegeSection />
           <HowItWorksSection />
