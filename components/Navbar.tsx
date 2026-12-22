@@ -65,7 +65,8 @@ export function Navbar() {
     audio.addEventListener("error", handleError);
 
     // Show the sound prompt cleanly without blocking hydration with a 3.9MB audio download
-    setShowSoundPrompt(true);
+    // Disabled: users can toggle sound anytime from the top CD button
+    // setShowSoundPrompt(true);
 
     return () => {
       audio.removeEventListener("play", handlePlay);
@@ -409,8 +410,8 @@ export function Navbar() {
         </nav>
       </header>
 
-      {/* Clean Sound Experience Prompt (shown when autoplay is blocked on mobile/tablet/desktop) */}
-      {showSoundPrompt && (
+      {/* Clean Sound Experience Prompt (commented out — users can toggle sound from the top CD button) */}
+      {/* {showSoundPrompt && (
         <div
           role="dialog"
           aria-label="Sound experience preference"
@@ -467,7 +468,7 @@ export function Navbar() {
             </button>
           </div>
         </div>
-      )}
+      )} */}
     </>
   );
 }
